@@ -1,55 +1,15 @@
 """Overselling: concurrent orders must never take more stock than exists."""
 
-import asyncio
 import time
 
-import httpx
-import pytest
-from sqlalchemy import func, select
+from helpers import burst, db_totals, setup_shop, with_key
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import engine
 from app.inventory import service
-from app.inventory.models import Stock, StockMovement
-from app.main import app
-from app.orders.models import Order
-
-
-def setup_shop(client, headers, quantities: dict[str, int]):
-    """One warehouse and one product per entry of quantities; returns (warehouse_id, {sku: product_id})."""
-    warehouse_id = client.post("/warehouses", json={"name": "Main"}, headers=headers).json()["id"]
-    product_ids = {}
-    for sku, quantity in quantities.items():
-        product = client.post("/products", json={"sku": sku, "name": sku, "price": "10.00"}, headers=headers)
-        product_ids[sku] = product.json()["id"]
-        received = client.post(
-            f"/warehouses/{warehouse_id}/receive",
-            json={"product_id": product_ids[sku], "quantity": quantity},
-            headers=headers,
-        )
-        assert received.status_code == 200, received.text
-    return warehouse_id, product_ids
-
-
-def burst(headers, bodies):
-    """Send all order requests at the same time through the real app; returns the status codes."""
-
-    async def run():
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
-            responses = await asyncio.gather(*(http.post("/orders", json=b, headers=headers) for b in bodies))
-        return [r.status_code for r in responses]
-
-    return asyncio.run(run())
-
-
-def db_totals():
-    with Session(engine) as db:
-        return {
-            "stock": db.scalar(select(func.sum(Stock.quantity))),
-            "moved": db.scalar(select(func.sum(StockMovement.change))),
-            "orders": db.scalar(select(func.count(Order.id))),
-        }
+from app.inventory.models import Stock
+from app.orders.models import OrderItem
 
 
 def test_100_orders_for_10_units_sell_exactly_10(client, register):
@@ -79,7 +39,7 @@ def test_failed_item_rolls_back_the_whole_order(client, register):
         ],
     }
 
-    assert client.post("/orders", json=body, headers=headers).status_code == 409
+    assert client.post("/orders", json=body, headers=with_key(headers)).status_code == 409
 
     totals = db_totals()
     assert totals["stock"] == 6  # A-1 was not decremented
@@ -106,7 +66,7 @@ def test_company_cannot_order_from_another_companys_warehouse_or_products(client
     warehouse_id, products = setup_shop(client, noor, {"A-1": 5})
     body = {"warehouse_id": warehouse_id, "items": [{"product_id": products["A-1"], "quantity": 1}]}
 
-    assert client.post("/orders", json=body, headers=quds).status_code == 404
+    assert client.post("/orders", json=body, headers=with_key(quds)).status_code == 404
     receive = {"product_id": products["A-1"], "quantity": 5}
     assert client.post(f"/warehouses/{warehouse_id}/receive", json=receive, headers=quds).status_code == 404
     assert db_totals()["stock"] == 5
@@ -117,11 +77,9 @@ def test_old_order_keeps_the_price_it_was_bought_at(client, register):
     warehouse_id, products = setup_shop(client, headers, {"A-1": 5})
     pid = products["A-1"]
     body = {"warehouse_id": warehouse_id, "items": [{"product_id": pid, "quantity": 1}]}
-    assert client.post("/orders", json=body, headers=headers).status_code == 201
+    assert client.post("/orders", json=body, headers=with_key(headers)).status_code == 201
 
     client.put(f"/products/{pid}", json={"sku": "A-1", "name": "Renamed", "price": "99.00"}, headers=headers)
-
-    from app.orders.models import OrderItem
 
     with Session(engine) as db:
         item = db.scalar(select(OrderItem))
