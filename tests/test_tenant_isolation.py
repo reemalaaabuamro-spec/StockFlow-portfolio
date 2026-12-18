@@ -1,16 +1,13 @@
 """Tenant isolation: Quds must never see or touch Noor's products."""
 
 import pytest
+from sqlalchemy import update
+from sqlalchemy.orm import Session
+
+from app.auth.models import Membership
+from app.db import engine
 
 NOOR_LAPTOP = {"sku": "A-100", "name": "Laptop", "price": "500.00"}
-
-# PUT/DELETE /products/{id} are not implemented yet (milestone 1 has POST/GET only).
-# strict=True: once the endpoints exist, these XPASS and fail loudly, so the marker
-# must be removed and the test starts guarding for real.
-not_implemented = pytest.mark.xfail(
-    strict=True, reason="PUT/DELETE /products/{id} not implemented yet"
-)
-
 
 @pytest.fixture
 def two_companies(client, register):
@@ -32,7 +29,6 @@ def test_read_isolation(client, two_companies):
     assert client.get("/products", headers=noor).json() == [product]
 
 
-@not_implemented
 def test_update_isolation(client, two_companies):
     noor, quds, product = two_companies
     url = f"/products/{product['id']}"
@@ -43,7 +39,6 @@ def test_update_isolation(client, two_companies):
     assert client.get(url, headers=noor).json() == product  # nothing changed
 
 
-@not_implemented
 def test_delete_isolation(client, two_companies):
     noor, quds, product = two_companies
     url = f"/products/{product['id']}"
@@ -51,3 +46,47 @@ def test_delete_isolation(client, two_companies):
     assert client.delete(url, headers=quds).status_code == 404
 
     assert client.get(url, headers=noor).status_code == 200  # still there
+
+
+def set_role(role: str) -> None:
+    with Session(engine) as db:
+        db.execute(update(Membership).values(role=role))
+        db.commit()
+
+
+def test_update_and_delete_work_for_the_owner(client, two_companies):
+    noor, _, product = two_companies
+    url = f"/products/{product['id']}"
+
+    response = client.put(url, json={**NOOR_LAPTOP, "name": "Laptop Pro"}, headers=noor)
+    assert response.status_code == 200
+    assert client.get(url, headers=noor).json()["name"] == "Laptop Pro"
+
+    assert client.delete(url, headers=noor).status_code == 204
+    assert client.get(url, headers=noor).status_code == 404
+
+
+def test_update_to_an_existing_sku_is_rejected(client, two_companies):
+    noor, _, product = two_companies
+    client.post("/products", json={**NOOR_LAPTOP, "sku": "B-200"}, headers=noor)
+    response = client.put(f"/products/{product['id']}", json={**NOOR_LAPTOP, "sku": "B-200"}, headers=noor)
+    assert response.status_code == 409
+
+
+def test_employee_cannot_update_or_delete(client, two_companies):
+    noor, _, product = two_companies
+    url = f"/products/{product['id']}"
+    set_role("employee")
+
+    assert client.put(url, json={**NOOR_LAPTOP, "name": "X"}, headers=noor).status_code == 403
+    assert client.delete(url, headers=noor).status_code == 403
+    assert client.get(url, headers=noor).json() == product  # untouched
+
+
+def test_manager_can_update_but_not_delete(client, two_companies):
+    noor, _, product = two_companies
+    url = f"/products/{product['id']}"
+    set_role("manager")
+
+    assert client.put(url, json={**NOOR_LAPTOP, "name": "X"}, headers=noor).status_code == 200
+    assert client.delete(url, headers=noor).status_code == 403

@@ -65,12 +65,8 @@ def list_products(
     return db.scalars(query).all()
 
 
-@router.get("/{product_id}", response_model=ProductOut)
-def get_product(
-    product_id: int,
-    membership: Membership = Depends(current_membership),
-    db: Session = Depends(get_db),
-):
+def find_product(db: Session, membership: Membership, product_id: int) -> Product:
+    """Tenant filter lives in the query itself: another company's id is simply "not found"."""
     product = db.scalar(
         select(Product).where(
             Product.id == product_id,
@@ -80,3 +76,40 @@ def get_product(
     if product is None:
         raise HTTPException(404, "Product not found")
     return product
+
+
+@router.get("/{product_id}", response_model=ProductOut)
+def get_product(
+    product_id: int,
+    membership: Membership = Depends(current_membership),
+    db: Session = Depends(get_db),
+):
+    return find_product(db, membership, product_id)
+
+
+@router.put("/{product_id}", response_model=ProductOut)
+def update_product(
+    product_id: int,
+    data: ProductIn,
+    membership: Membership = Depends(require_role("admin", "manager")),
+    db: Session = Depends(get_db),
+):
+    product = find_product(db, membership, product_id)
+    for field, value in data.model_dump().items():
+        setattr(product, field, value)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "SKU already exists")
+    return product
+
+
+@router.delete("/{product_id}", status_code=204)
+def delete_product(
+    product_id: int,
+    membership: Membership = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    db.delete(find_product(db, membership, product_id))
+    db.commit()
