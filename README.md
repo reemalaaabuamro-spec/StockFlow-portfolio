@@ -1,0 +1,36 @@
+# StockFlow
+
+Stock and orders for many companies in one system (learning project). Design: [docs/design.md](docs/design.md).
+
+## Start it every day (after the first setup)
+
+Works in cmd and in PowerShell. Open a terminal in the project folder (`StockFlow`).
+
+1. **Database:** PostgreSQL runs as a Windows service and normally starts with Windows.
+   To check: `sc query postgresql-x64-17` must show `RUNNING`.
+   If it is stopped, start it from an Administrator terminal: `net start postgresql-x64-17`.
+2. **Server:** `.venv\Scripts\uvicorn app.main:app --reload`
+3. **Open** http://127.0.0.1:8000/docs (the interactive API page).
+4. **Stop** the server with `Ctrl+C` in the same terminal.
+
+If a request returns `401`, the token expired (it lasts 1 hour). Call `POST /auth/login`
+and press **Authorize** again with the new token.
+
+If the server says port 8000 is already in use, an older server is still running: close its terminal, or use `--port 8001`.
+
+## First-time setup (Windows, PowerShell)
+
+Needs Python 3.12+ and PostgreSQL.
+
+1. `python -m venv .venv`
+2. `.venv\Scripts\python -m pip install -r requirements.txt`
+3. Create two empty databases: `stockflow` and `stockflow_test`.
+4. Copy `.env.example` to `.env` and fill it in.
+5. `.venv\Scripts\alembic upgrade head`
+6. `.venv\Scripts\uvicorn app.main:app --reload`, then open http://127.0.0.1:8000/docs
+
+## Tests
+
+`.venv\Scripts\python -m pytest`
+
+The tests erase the `_test` database.

@@ -1,0 +1,69 @@
+import os
+from datetime import datetime, timedelta, timezone
+
+import bcrypt
+import jwt
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
+
+from app.auth.models import Membership
+from app.db import get_db
+
+SECRET_KEY = os.environ["SECRET_KEY"]
+if len(SECRET_KEY) < 32:
+    raise RuntimeError("SECRET_KEY must be at least 32 characters")
+
+bearer = HTTPBearer(auto_error=False)
+
+
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+
+
+def check_password(password: str, password_hash: str) -> bool:
+    return bcrypt.checkpw(password.encode(), password_hash.encode())
+
+
+def create_token(user_id: int, organization_id: int) -> str:
+    payload = {
+        "sub": str(user_id),
+        "org": organization_id,
+        "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+    }
+    return jwt.encode(payload, SECRET_KEY, algorithm="HS256")
+
+
+def current_membership(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> Membership:
+    """Authentication: who is calling, and for which organization."""
+    unauthorized = HTTPException(401, "Invalid or missing token")
+    if credentials is None:
+        raise unauthorized
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            SECRET_KEY,
+            algorithms=["HS256"],
+            options={"require": ["sub", "org", "exp"]},
+        )
+    except jwt.InvalidTokenError:
+        raise unauthorized
+    # Read the role from the database, so a removed member loses access at once.
+    membership = db.get(Membership, (payload["org"], int(payload["sub"])))
+    if membership is None:
+        raise unauthorized
+    return membership
+
+
+def require_role(*roles: str):
+    """Authorization: is this member allowed to do this."""
+
+    def dependency(membership: Membership = Depends(current_membership)) -> Membership:
+        if membership.role not in roles:
+            raise HTTPException(403, "Not allowed for your role")
+        return membership
+
+    return dependency

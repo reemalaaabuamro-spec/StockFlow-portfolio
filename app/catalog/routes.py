@@ -1,0 +1,82 @@
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.auth.models import Membership
+from app.auth.security import current_membership, require_role
+from app.catalog.models import Product
+from app.db import get_db
+
+router = APIRouter(prefix="/products", tags=["catalog"])
+
+
+class ProductIn(BaseModel):
+    # "forbid" rejects unknown fields, such as organization_id sent by a client.
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    sku: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=200)
+    price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+
+
+class ProductOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    sku: str
+    name: str
+    price: Decimal
+
+
+@router.post("", response_model=ProductOut, status_code=201)
+def create_product(
+    data: ProductIn,
+    membership: Membership = Depends(require_role("admin", "manager")),
+    db: Session = Depends(get_db),
+):
+    product = Product(organization_id=membership.organization_id, **data.model_dump())
+    db.add(product)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "SKU already exists")
+    return product
+
+
+@router.get("", response_model=list[ProductOut])
+def list_products(
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    membership: Membership = Depends(current_membership),
+    db: Session = Depends(get_db),
+):
+    query = (
+        select(Product)
+        .where(Product.organization_id == membership.organization_id)
+        .order_by(Product.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return db.scalars(query).all()
+
+
+@router.get("/{product_id}", response_model=ProductOut)
+def get_product(
+    product_id: int,
+    membership: Membership = Depends(current_membership),
+    db: Session = Depends(get_db),
+):
+    product = db.scalar(
+        select(Product).where(
+            Product.id == product_id,
+            Product.organization_id == membership.organization_id,
+        )
+    )
+    if product is None:
+        raise HTTPException(404, "Product not found")
+    return product
