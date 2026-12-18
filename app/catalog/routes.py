@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -57,7 +58,7 @@ def list_products(
 ):
     query = (
         select(Product)
-        .where(Product.organization_id == membership.organization_id)
+        .where(Product.organization_id == membership.organization_id, Product.deleted_at.is_(None))
         .order_by(Product.id)
         .limit(limit)
         .offset(offset)
@@ -71,6 +72,7 @@ def find_product(db: Session, membership: Membership, product_id: int) -> Produc
         select(Product).where(
             Product.id == product_id,
             Product.organization_id == membership.organization_id,
+            Product.deleted_at.is_(None),
         )
     )
     if product is None:
@@ -111,5 +113,5 @@ def delete_product(
     membership: Membership = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ):
-    db.delete(find_product(db, membership, product_id))
+    find_product(db, membership, product_id).deleted_at = datetime.now(timezone.utc)
     db.commit()

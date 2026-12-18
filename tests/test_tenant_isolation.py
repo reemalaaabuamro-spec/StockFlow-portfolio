@@ -5,6 +5,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.auth.models import Membership
+from app.catalog.models import Product
 from app.db import engine
 
 NOOR_LAPTOP = {"sku": "A-100", "name": "Laptop", "price": "500.00"}
@@ -90,3 +91,32 @@ def test_manager_can_update_but_not_delete(client, two_companies):
 
     assert client.put(url, json={**NOOR_LAPTOP, "name": "X"}, headers=noor).status_code == 200
     assert client.delete(url, headers=noor).status_code == 403
+
+
+def test_soft_deleted_product_is_hidden_but_row_is_kept(client, two_companies):
+    noor, _, product = two_companies
+    url = f"/products/{product['id']}"
+
+    assert client.delete(url, headers=noor).status_code == 204
+
+    assert client.get(url, headers=noor).status_code == 404
+    assert client.get("/products", headers=noor).json() == []
+    assert client.put(url, json=NOOR_LAPTOP, headers=noor).status_code == 404
+    assert client.delete(url, headers=noor).status_code == 404  # second delete
+
+    # The row survives for old orders, marked as deleted.
+    with Session(engine) as db:
+        row = db.get(Product, product["id"])
+        assert row is not None and row.deleted_at is not None
+
+
+def test_sku_can_be_reused_after_delete_but_not_while_live(client, two_companies):
+    noor, _, product = two_companies
+
+    assert client.post("/products", json=NOOR_LAPTOP, headers=noor).status_code == 409
+    client.delete(f"/products/{product['id']}", headers=noor)
+
+    again = client.post("/products", json=NOOR_LAPTOP, headers=noor)
+    assert again.status_code == 201
+    assert again.json()["id"] != product["id"]
+    assert client.get("/products", headers=noor).json() == [again.json()]
