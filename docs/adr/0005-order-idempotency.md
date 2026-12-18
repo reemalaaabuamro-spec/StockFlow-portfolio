@@ -15,6 +15,12 @@ The key is claimed first with `INSERT ... ON CONFLICT DO NOTHING`. If another tr
 the same key uncommitted, the insert waits for it, then finds the committed row and replays it.
 No extra lock is needed and the key claim, order and stock change commit atomically.
 
+## Stuck first attempt
+A retry waits at most 5 s (`IDEMPOTENCY_WAIT_MS`) for the first attempt with the same key. After
+that it gets 409 with `Retry-After: 1` instead of holding a connection and a thread. 5 s is far
+above a normal order (milliseconds) and below typical client timeouts and the pool timeout (30 s).
+The timeout is reset right after the claim so it does not affect stock row locks.
+
 ## Evidence
 `tests/test_idempotency.py`: 20 simultaneous requests with one key give one order, one stock
 decrement and the same order id in every response. A negative control with check-then-insert

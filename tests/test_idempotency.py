@@ -3,8 +3,11 @@
 import time
 
 from helpers import burst_responses, db_totals, setup_shop, with_key
-from sqlalchemy import select
+from sqlalchemy import insert, select
+from sqlalchemy.orm import Session
 
+from app.auth.models import Organization
+from app.db import engine
 from app.orders import routes as order_routes
 from app.orders.models import IdempotencyKey
 
@@ -145,3 +148,22 @@ def test_the_race_test_really_detects_duplicates(client, register, monkeypatch):
     concurrent_same_key(headers, body, 20)
 
     assert db_totals()["orders"] > 1, "naive claim was expected to create duplicates"
+
+
+def test_retry_gives_up_with_409_when_the_first_attempt_is_stuck(client, register, monkeypatch):
+    headers, body, _, _ = shop(client, register)
+    monkeypatch.setattr(order_routes, "IDEMPOTENCY_WAIT_MS", 300)
+    with Session(engine) as stuck:  # plays the first attempt: key claimed, transaction never finishes
+        org_id = stuck.scalar(select(Organization.id))
+        stuck.execute(insert(IdempotencyKey).values(organization_id=org_id, key="key-1", request_hash="x"))
+
+        started = time.monotonic()
+        response = client.post("/orders", json=body, headers=with_key(headers, "key-1"))
+
+        assert response.status_code == 409
+        assert response.headers["retry-after"] == "1"
+        assert time.monotonic() - started < 3  # gave up quickly instead of hanging
+        stuck.rollback()  # the first attempt dies
+
+    assert client.post("/orders", json=body, headers=with_key(headers, "key-1")).status_code == 201
+    assert db_totals()["orders"] == 1

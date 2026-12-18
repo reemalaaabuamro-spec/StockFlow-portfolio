@@ -4,7 +4,9 @@ import json
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select, update
+from psycopg.errors import LockNotAvailable
+from sqlalchemy import select, text, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -17,6 +19,10 @@ from app.inventory.models import Warehouse
 from app.orders.models import IdempotencyKey, Order, OrderItem
 
 router = APIRouter(prefix="/orders", tags=["orders"])
+
+# How long a retry waits for the first attempt with the same key. Normal orders take milliseconds;
+# 5 s is below typical client timeouts and below the connection-pool timeout (30 s).
+IDEMPOTENCY_WAIT_MS = 5000
 
 
 class ItemIn(BaseModel):
@@ -57,12 +63,23 @@ def claim_key(db: Session, org_id: int, key: str, digest: str) -> dict | None:
     transaction holds the same key uncommitted, so two simultaneous attempts run one after
     the other: the second sees the first one's committed result.
     """
-    inserted = db.scalar(
-        insert(IdempotencyKey)
-        .values(organization_id=org_id, key=key, request_hash=digest)
-        .on_conflict_do_nothing(index_elements=["organization_id", "key"])
-        .returning(IdempotencyKey.key)
-    )
+    # Applies to this transaction only; reset below so stock row locks are not affected.
+    db.execute(text(f"SET LOCAL lock_timeout = {int(IDEMPOTENCY_WAIT_MS)}"))
+    try:
+        inserted = db.scalar(
+            insert(IdempotencyKey)
+            .values(organization_id=org_id, key=key, request_hash=digest)
+            .on_conflict_do_nothing(index_elements=["organization_id", "key"])
+            .returning(IdempotencyKey.key)
+        )
+    except OperationalError as error:
+        if not isinstance(error.orig, LockNotAvailable):
+            raise
+        db.rollback()
+        raise HTTPException(
+            409, "A request with this Idempotency-Key is still being processed", headers={"Retry-After": "1"}
+        )
+    db.execute(text("SET LOCAL lock_timeout = 0"))
     if inserted is not None:
         return None
     stored = db.scalar(
