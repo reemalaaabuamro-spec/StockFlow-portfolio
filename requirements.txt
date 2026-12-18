@@ -9,3 +9,4 @@ bcrypt
 python-dotenv
 pytest
 httpx
+python-multipart

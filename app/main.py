@@ -2,6 +2,7 @@ from fastapi import FastAPI
 
 from app.auth.routes import router as auth_router
 from app.catalog.routes import router as catalog_router
+from app.imports.routes import router as imports_router
 from app.inventory.routes import router as inventory_router
 from app.orders.routes import router as orders_router
 
@@ -10,3 +11,4 @@ app.include_router(auth_router)
 app.include_router(catalog_router)
 app.include_router(inventory_router)
 app.include_router(orders_router)
+app.include_router(imports_router)
