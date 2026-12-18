@@ -36,6 +36,25 @@
   Memory grew by the same ~10 MB for both sizes, so it does not depend on file size.
   Time grew 14.5x for 10x rows: a little worse than linear, not investigated further.
 
+## Choosing the batch size (measured)
+One run per size, same 100,000-row file (1% bad rows), first import only, same machine as above:
+
+| batch size | total time | longest batch | peak memory (start 82 MB) |
+|---|---|---|---|
+| 100 | 24.9 s | 234 ms | 86 MB |
+| 500 | 16.0 s | 250 ms | 89 MB |
+| 1,000 | 15.1 s | 322 ms | 93 MB |
+| 2,000 | 15.3 s | 438 ms | 96 MB |
+| 5,000 | 16.1 s | 1,331 ms | 106 MB |
+| 10,000 | 15.5 s | 1,724 ms | 122 MB |
+
+Reading: small batches pay a fixed cost per transaction (100 is about 60% slower). From 500 up, time is flat,
+while memory, the work lost on a crash and the time the job row stays locked all grow with the batch size.
+The longest batch is far below the 60 s lease in every case.
+Caution: the same 1,000 setting took 24.7 s in the earlier run and 15.1 s here, so single runs on this
+machine vary a lot; the 500 vs 1,000 difference is inside that noise. The default stays 1,000
+(`IMPORT_BATCH_SIZE`); repeat the runs before tuning further.
+
 ## Found while building
 Building each batch with `insert().values([1000 dicts])` made SQLAlchemy compile and cache a new huge
 statement every batch: batches got slower as the job went on (about 260 ms to 660 ms) and the 100,000-row

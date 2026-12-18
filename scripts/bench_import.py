@@ -78,13 +78,22 @@ def run_import(path: Path, org_id: int, user_id: int) -> dict:
     with open(path, "rb") as source, Session(engine) as db:
         job = service.save_upload(db, org_id, user_id, path.name, source, 200 * 1024 * 1024)
         job_id = job.id
-    started = time.perf_counter()
-    service.run_pending()
+    started = last = time.perf_counter()
+    batch_times = []
+
+    def record(_batch_number):
+        nonlocal last
+        now = time.perf_counter()
+        batch_times.append(now - last)
+        last = now
+
+    service.run_pending(after_batch=record)
     seconds = time.perf_counter() - started
     with Session(engine) as db:
         job = db.get(ImportJob, job_id)
         return {
-            "status": job.status, "seconds": round(seconds, 2), "created": job.created_count,
+            "status": job.status, "seconds": round(seconds, 2), "longest_batch_ms": round(1000 * max(batch_times)),
+            "created": job.created_count,
             "updated": job.updated_count, "unchanged": job.unchanged_count, "rejected": job.rejected_count,
         }
 
@@ -92,7 +101,11 @@ def run_import(path: Path, org_id: int, user_id: int) -> dict:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--rows", type=int, required=True)
-    rows = parser.parse_args().rows
+    parser.add_argument("--batch-size", type=int, help="overrides IMPORT_BATCH_SIZE")
+    args = parser.parse_args()
+    rows = args.rows
+    if args.batch_size:
+        os.environ["IMPORT_BATCH_SIZE"] = str(args.batch_size)
 
     config = Config("alembic.ini")
     command.downgrade(config, "base")
