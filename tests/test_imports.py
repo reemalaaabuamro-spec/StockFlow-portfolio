@@ -2,6 +2,7 @@
 
 import csv
 import io
+from decimal import Decimal
 import os
 import subprocess
 import sys
@@ -337,7 +338,7 @@ def test_too_large_upload_is_rejected_and_leaves_no_file(client, register, monke
     assert list((tmp_path / "imports").glob("*.csv")) == []
 
 
-def test_killing_the_worker_process_for_real_still_gives_a_correct_import(client, register, tmp_path):
+def test_killing_the_worker_process_for_real_still_gives_a_correct_import(client, register, monkeypatch):
     """kill -9 equivalent: no cleanup code runs. A second worker finishes after the lease expires."""
     noor = register("Noor", "admin@noor.example.com")
     total = 20_000
@@ -363,17 +364,29 @@ def test_killing_the_worker_process_for_real_still_gives_a_correct_import(client
     assert 0 < stopped_at < total, f"the worker finished or never started (rows_done={stopped_at})"
     assert job_row(job_id).status == "running"
 
-    time.sleep(2.5)  # the lease (2 s) expires
-    monkey_env = {"IMPORT_BATCH_SIZE": "200", "IMPORT_LEASE_SECONDS": "2"}
-    os.environ.update(monkey_env)
-    try:
-        assert service.run_pending() == 1
-    finally:
-        for key in monkey_env:
-            os.environ.pop(key)
+    # Wait for the lease to expire by asking for the job (not by sleeping a fixed time): slow machines
+    # just take longer, they do not fail.
+    monkeypatch.setenv("IMPORT_BATCH_SIZE", "200")
+    monkeypatch.setenv("IMPORT_LEASE_SECONDS", "2")
+    rescuer = service.new_worker_id()
+    deadline = time.monotonic() + 60
+    while (claimed := service.claim_next(rescuer)) is None:
+        assert time.monotonic() < deadline, "the abandoned job was never handed to a new worker"
+        time.sleep(0.2)
+    assert claimed == job_id
+    batches_run = []
+    service.process_job(job_id, rescuer, after_batch=batches_run.append)
+
+    # The rescuer must continue from the last committed row, not start again: it runs exactly
+    # the batches that were left (a restart from the top would run 100).
+    assert len(batches_run) == -(-(total - stopped_at) // 200)
 
     job = job_row(job_id)
     assert job.status == "completed"
     assert (job.created_count, job.rejected_count) == (total - 2, 2)
     assert count(Product) == total - 2
     assert count(ImportRowError) == 2
+    # Values, not just counts: every accepted row has the price from the file.
+    expected = sum(Decimal(i % 500) + Decimal("0.5") for i in range(total) if i not in (100, 19_000))
+    with Session(engine) as db:
+        assert db.scalar(select(func.sum(Product.price))) == expected
