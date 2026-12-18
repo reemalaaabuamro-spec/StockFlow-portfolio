@@ -55,6 +55,12 @@ def current_membership(
     membership = db.get(Membership, (payload["org"], int(payload["sub"])))
     if membership is None:
         raise unauthorized
+    # Give the connection back now. Otherwise this request keeps a pooled connection while it
+    # waits for a worker thread to run the endpoint, and under load every connection is held
+    # by a request waiting for a thread while every thread waits for a connection (deadlock).
+    # Expunge first: rollback would otherwise expire the object and re-query it later.
+    db.expunge(membership)
+    db.rollback()
     return membership
 
 
