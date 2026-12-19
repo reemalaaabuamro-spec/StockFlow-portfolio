@@ -1,5 +1,7 @@
 import hashlib
 import json
+import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
@@ -11,12 +13,15 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.auth.models import Membership
-from app.auth.security import current_membership
+from app.auth.security import current_membership, require_role
 from app.catalog.models import Product
 from app.db import get_db
 from app.inventory import service as inventory
 from app.inventory.models import Warehouse
 from app.orders.models import IdempotencyKey, Order, OrderItem
+from app.payments import service as payments
+from app.payments import provider
+from app.payments.models import PaymentAttempt
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
@@ -36,6 +41,7 @@ class OrderIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     warehouse_id: int
+    payment_token: str = Field(min_length=1, max_length=100)  # a fake card token, never card data
     items: list[ItemIn] = Field(min_length=1, max_length=100)
 
     @model_validator(mode="after")
@@ -50,6 +56,7 @@ def request_hash(data: OrderIn) -> str:
     """Same content = same hash, whatever the order of the items in the JSON."""
     canonical = {
         "warehouse_id": data.warehouse_id,
+        "payment_token": data.payment_token,
         "items": sorted(({"p": i.product_id, "q": i.quantity} for i in data.items), key=lambda i: i["p"]),
     }
     return hashlib.sha256(json.dumps(canonical, sort_keys=True).encode()).hexdigest()
@@ -122,7 +129,7 @@ def create_order(
     order = Order(
         organization_id=org_id,
         warehouse_id=data.warehouse_id,
-        status="confirmed",
+        status="payment_pending",
         created_by=membership.user_id,
     )
     db.add(order)
@@ -145,6 +152,16 @@ def create_order(
                 product_name=product.name,
             )
         )
+    # Same transaction as the order and the stock. The worker calls the provider later.
+    db.add(
+        PaymentAttempt(
+            organization_id=org_id,
+            order_id=order.id,
+            reference=f"pay_{uuid.uuid4().hex}",
+            amount=sum(products[pid].price * quantity for pid, quantity in wanted.items()),
+            payment_token=data.payment_token,
+        )
+    )
     result = {"id": order.id, "warehouse_id": order.warehouse_id, "status": order.status}
     db.execute(
         update(IdempotencyKey)
@@ -153,3 +170,82 @@ def create_order(
     )
     db.commit()  # order, stock, movements and the stored answer become visible together
     return result
+
+
+def find_order(db: Session, organization_id: int, order_id: int) -> Order:
+    order = db.scalar(select(Order).where(Order.id == order_id, Order.organization_id == organization_id))
+    if order is None:
+        raise HTTPException(404, "Order not found")
+    return order
+
+
+def order_view(db: Session, order: Order) -> dict:
+    items = db.scalars(select(OrderItem).where(OrderItem.order_id == order.id).order_by(OrderItem.product_id))
+    return {
+        "id": order.id,
+        "warehouse_id": order.warehouse_id,
+        "status": order.status,
+        "items": [
+            {
+                "product_id": i.product_id,
+                "sku": i.product_sku,
+                "name": i.product_name,
+                "quantity": i.quantity,
+                "unit_price": str(i.unit_price),
+            }
+            for i in items
+        ],
+    }
+
+
+@router.get("/{order_id}")
+def get_order(
+    order_id: int,
+    membership: Membership = Depends(current_membership),
+    db: Session = Depends(get_db),
+):
+    """The client polls this until the status is no longer payment_pending."""
+    return order_view(db, find_order(db, membership.organization_id, order_id))
+
+
+class ResolveIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    outcome: Literal["paid", "failed"]
+
+
+@router.post("/{order_id}/resolve")
+def resolve_order(
+    order_id: int,
+    data: ResolveIn,
+    membership: Membership = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    """A person closes an order in payment_review, but only with the provider's agreement."""
+    organization_id = membership.organization_id
+    find_order(db, organization_id, order_id)
+    waiting = select(PaymentAttempt).where(
+        PaymentAttempt.organization_id == organization_id,
+        PaymentAttempt.order_id == order_id,
+        PaymentAttempt.status == "needs_review",
+    )
+    attempt = db.scalar(waiting)
+    if attempt is None:
+        raise HTTPException(409, "Order is not waiting for review")
+    reference = attempt.reference
+    db.rollback()  # no transaction or connection held during the provider call
+
+    answer = provider.status(reference) if data.outcome == "paid" else provider.void(reference)
+    if answer is None:
+        raise HTTPException(503, "Payment provider did not answer, try again later")
+    if data.outcome == "paid" and answer != "succeeded":
+        raise HTTPException(409, f"The provider does not report a successful charge ({answer})")
+    if data.outcome == "failed" and answer != "voided":
+        raise HTTPException(409, "The charge succeeded; resolve the order as paid")
+
+    attempt = db.scalar(waiting.with_for_update())
+    if attempt is None:  # another admin was faster
+        raise HTTPException(409, "Order is not waiting for review")
+    payments.finish(db, attempt, "succeeded" if data.outcome == "paid" else "voided")
+    db.commit()
+    return order_view(db, find_order(db, organization_id, order_id))

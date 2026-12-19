@@ -15,7 +15,7 @@ from app.orders.models import IdempotencyKey
 def shop(client, register, quantity=10):
     headers = register("Noor", "admin@noor.example.com")
     warehouse_id, products = setup_shop(client, headers, {"A-1": quantity})
-    body = {"warehouse_id": warehouse_id, "items": [{"product_id": products["A-1"], "quantity": 1}]}
+    body = {"warehouse_id": warehouse_id, "payment_token": "tok_ok", "items": [{"product_id": products["A-1"], "quantity": 1}]}
     return headers, body, products["A-1"], warehouse_id
 
 
@@ -42,8 +42,8 @@ def test_item_order_in_the_json_does_not_change_the_request(client, register):
     b = {"product_id": products["B-1"], "quantity": 2}
     sent = with_key(headers, "key-1")
 
-    first = client.post("/orders", json={"warehouse_id": warehouse_id, "items": [a, b]}, headers=sent)
-    second = client.post("/orders", json={"warehouse_id": warehouse_id, "items": [b, a]}, headers=sent)
+    first = client.post("/orders", json={"warehouse_id": warehouse_id, "payment_token": "tok_ok", "items": [a, b]}, headers=sent)
+    second = client.post("/orders", json={"warehouse_id": warehouse_id, "payment_token": "tok_ok", "items": [b, a]}, headers=sent)
 
     assert second.status_code == 201 and second.json() == first.json()
     assert db_totals()["orders"] == 1
@@ -54,7 +54,7 @@ def test_same_key_with_different_content_is_rejected(client, register):
     sent = with_key(headers, "key-1")
     assert client.post("/orders", json=body, headers=sent).status_code == 201
 
-    other = {"warehouse_id": warehouse_id, "items": [{"product_id": product_id, "quantity": 5}]}
+    other = {"warehouse_id": warehouse_id, "payment_token": "tok_ok", "items": [{"product_id": product_id, "quantity": 5}]}
     response = client.post("/orders", json=other, headers=sent)
 
     assert response.status_code == 422
@@ -83,7 +83,7 @@ def test_keys_are_scoped_per_company(client, register):
     noor = register("Noor", "admin@noor.example.com")
     quds = register("Quds", "admin@quds.example.com")
     warehouse_id, products = setup_shop(client, noor, {"A-1": 5})
-    body = {"warehouse_id": warehouse_id, "items": [{"product_id": products["A-1"], "quantity": 1}]}
+    body = {"warehouse_id": warehouse_id, "payment_token": "tok_ok", "items": [{"product_id": products["A-1"], "quantity": 1}]}
     assert client.post("/orders", json=body, headers=with_key(noor, "same-key")).status_code == 201
 
     # Quds uses the same key text: it must not replay Noor's order or leak it.
@@ -94,7 +94,7 @@ def test_keys_are_scoped_per_company(client, register):
 
 def test_failed_request_does_not_burn_the_key(client, register):
     headers, _, product_id, warehouse_id = shop(client, register, quantity=1)
-    big = {"warehouse_id": warehouse_id, "items": [{"product_id": product_id, "quantity": 5}]}
+    big = {"warehouse_id": warehouse_id, "payment_token": "tok_ok", "items": [{"product_id": product_id, "quantity": 5}]}
     sent = with_key(headers, "key-1")
 
     assert client.post("/orders", json=big, headers=sent).status_code == 409

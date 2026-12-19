@@ -1,0 +1,49 @@
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Numeric,
+    String,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+
+class PaymentAttempt(Base):
+    """One try to charge one order. The row is also the work queue for the payment worker.
+
+    pending: nobody has called the provider, safe to charge.
+    sent:    a call MAY have reached the provider: ask it, never charge again.
+    """
+
+    __tablename__ = "payment_attempts"
+    __table_args__ = (
+        UniqueConstraint("reference", name="uq_payment_attempts_reference"),
+        CheckConstraint(
+            "status IN ('pending', 'sent', 'succeeded', 'declined', 'voided', 'needs_review')",
+            name="ck_payment_attempts_status",
+        ),
+        ForeignKeyConstraint(["organization_id", "order_id"], ["orders.organization_id", "orders.id"]),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"))
+    order_id: Mapped[int]
+    reference: Mapped[str] = mapped_column(String(64))
+    amount: Mapped[Decimal] = mapped_column(Numeric(20, 2))
+    payment_token: Mapped[str] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    tries: Mapped[int] = mapped_column(default=0)
+    claim_number: Mapped[int] = mapped_column(default=0)  # fencing token
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

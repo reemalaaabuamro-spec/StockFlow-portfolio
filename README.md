@@ -18,6 +18,20 @@ and press **Authorize** again with the new token.
 
 If the server says port 8000 is already in use, an older server is still running: close its terminal, or use `--port 8001`.
 
+## Orders, payments and imports
+
+`POST /orders` answers `payment_pending`; a worker does the rest. Each in its own terminal:
+
+- Fake payment provider: `.venv\Scripts\python -m app.payments.fake_provider` (port 8100)
+- Payment worker: `.venv\Scripts\python -m app.payments.worker`
+- CSV import worker: `.venv\Scripts\python -m app.imports.worker`
+
+`payment_token` in the order picks what the fake provider does: `tok_ok`, `tok_decline`,
+`tok_timeout_no_charge`, `tok_charge_then_timeout`, `tok_503`. To see a timeout, lower
+`PAYMENT_TIMEOUT_SECONDS` below 1.5. Then poll `GET /orders/{id}`.
+
+After pulling new code run `.venv\Scripts\alembic upgrade head`.
+
 ## First-time setup (Windows, PowerShell)
 
 Needs Python 3.12+ and PostgreSQL.

@@ -5,6 +5,7 @@ from app.catalog import models as catalog_models  # noqa: F401
 from app.imports import models as imports_models  # noqa: F401
 from app.inventory import models as inventory_models  # noqa: F401
 from app.orders import models as orders_models  # noqa: F401
+from app.payments import models as payments_models  # noqa: F401
 from app.db import Base, engine
 
 with engine.connect() as connection:

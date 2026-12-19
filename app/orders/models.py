@@ -20,7 +20,9 @@ class Order(Base):
     __tablename__ = "orders"
     __table_args__ = (
         UniqueConstraint("organization_id", "id", name="uq_orders_org_id"),
-        CheckConstraint("status IN ('confirmed', 'cancelled')", name="ck_orders_status"),
+        CheckConstraint(
+            "status IN ('payment_pending', 'paid', 'payment_failed', 'payment_review')", name="ck_orders_status"
+        ),
         ForeignKeyConstraint(
             ["organization_id", "warehouse_id"], ["warehouses.organization_id", "warehouses.id"]
         ),

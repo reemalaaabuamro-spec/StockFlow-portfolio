@@ -15,7 +15,7 @@ from app.orders.models import OrderItem
 def test_100_orders_for_10_units_sell_exactly_10(client, register):
     headers = register("Noor", "admin@noor.example.com")
     warehouse_id, products = setup_shop(client, headers, {"A-1": 10})
-    body = {"warehouse_id": warehouse_id, "items": [{"product_id": products["A-1"], "quantity": 1}]}
+    body = {"warehouse_id": warehouse_id, "payment_token": "tok_ok", "items": [{"product_id": products["A-1"], "quantity": 1}]}
 
     codes = burst(headers, [body] * 100)
 
@@ -33,6 +33,7 @@ def test_failed_item_rolls_back_the_whole_order(client, register):
     warehouse_id, products = setup_shop(client, headers, {"A-1": 5, "B-1": 1})
     body = {
         "warehouse_id": warehouse_id,
+        "payment_token": "tok_ok",
         "items": [
             {"product_id": products["A-1"], "quantity": 3},  # available
             {"product_id": products["B-1"], "quantity": 2},  # only 1 in stock
@@ -52,7 +53,7 @@ def test_opposite_item_order_does_not_deadlock(client, register):
     warehouse_id, products = setup_shop(client, headers, {"A-1": 100, "B-1": 100})
     a = {"product_id": products["A-1"], "quantity": 1}
     b = {"product_id": products["B-1"], "quantity": 1}
-    bodies = [{"warehouse_id": warehouse_id, "items": [a, b] if i % 2 else [b, a]} for i in range(60)]
+    bodies = [{"warehouse_id": warehouse_id, "payment_token": "tok_ok", "items": [a, b] if i % 2 else [b, a]} for i in range(60)]
 
     codes = burst(headers, bodies)
 
@@ -64,7 +65,7 @@ def test_company_cannot_order_from_another_companys_warehouse_or_products(client
     noor = register("Noor", "admin@noor.example.com")
     quds = register("Quds", "admin@quds.example.com")
     warehouse_id, products = setup_shop(client, noor, {"A-1": 5})
-    body = {"warehouse_id": warehouse_id, "items": [{"product_id": products["A-1"], "quantity": 1}]}
+    body = {"warehouse_id": warehouse_id, "payment_token": "tok_ok", "items": [{"product_id": products["A-1"], "quantity": 1}]}
 
     assert client.post("/orders", json=body, headers=with_key(quds)).status_code == 404
     receive = {"product_id": products["A-1"], "quantity": 5}
@@ -76,7 +77,7 @@ def test_old_order_keeps_the_price_it_was_bought_at(client, register):
     headers = register("Noor", "admin@noor.example.com")
     warehouse_id, products = setup_shop(client, headers, {"A-1": 5})
     pid = products["A-1"]
-    body = {"warehouse_id": warehouse_id, "items": [{"product_id": pid, "quantity": 1}]}
+    body = {"warehouse_id": warehouse_id, "payment_token": "tok_ok", "items": [{"product_id": pid, "quantity": 1}]}
     assert client.post("/orders", json=body, headers=with_key(headers)).status_code == 201
 
     client.put(f"/products/{pid}", json={"sku": "A-1", "name": "Renamed", "price": "99.00"}, headers=headers)
@@ -104,7 +105,7 @@ def test_the_race_test_really_detects_overselling(client, register, monkeypatch)
     monkeypatch.setattr(service, "reserve", naive_reserve)
     headers = register("Noor", "admin@noor.example.com")
     warehouse_id, products = setup_shop(client, headers, {"A-1": 10})
-    body = {"warehouse_id": warehouse_id, "items": [{"product_id": products["A-1"], "quantity": 1}]}
+    body = {"warehouse_id": warehouse_id, "payment_token": "tok_ok", "items": [{"product_id": products["A-1"], "quantity": 1}]}
 
     codes = burst(headers, [body] * 100)
 

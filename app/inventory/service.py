@@ -64,3 +64,27 @@ def receive(db: Session, organization_id: int, warehouse_id: int, product_id: in
     )
     db.add(StockMovement(organization_id=organization_id, stock_id=stock_id, change=quantity, reason="receipt"))
     return db.scalar(select(Stock.quantity).where(Stock.id == stock_id))
+
+
+def release(db: Session, organization_id: int, warehouse_id: int, items: dict[int, int], order_id: int):
+    """Give back the stock of a failed order. Same product order as reserve, so they cannot deadlock."""
+    for product_id in sorted(items):
+        stock_id = db.scalar(
+            update(Stock)
+            .where(
+                Stock.organization_id == organization_id,
+                Stock.warehouse_id == warehouse_id,
+                Stock.product_id == product_id,
+            )
+            .values(quantity=Stock.quantity + items[product_id])
+            .returning(Stock.id)
+        )
+        db.add(
+            StockMovement(
+                organization_id=organization_id,
+                stock_id=stock_id,
+                change=items[product_id],
+                reason="release",
+                order_id=order_id,
+            )
+        )
