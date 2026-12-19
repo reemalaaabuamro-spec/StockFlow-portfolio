@@ -3,9 +3,9 @@
 Every function returns the provider's status word, or None when we do not know what happened
 (timeout, broken connection, 5xx, nonsense). None never means "failed".
 
-charge() alone can also return "unavailable": the provider said 503, or we never connected, so the
-charge was not executed and may be sent again. The reference is its idempotency key, so even a wrong
-503 cannot take the money twice.
+All three can also return "unavailable": the provider said 503, or we never connected. For charge()
+it means the charge was not executed and may be sent again (the reference is its idempotency key, so even
+a wrong 503 cannot take the money twice). For status() and void() it only means we learned nothing.
 """
 
 import os
@@ -36,8 +36,8 @@ def charge(reference: str, amount: Decimal, token: str) -> str | None:
 
 
 def status(reference: str) -> str | None:
-    return _call("GET", f"/charges/{reference}")
+    return _call("GET", f"/charges/{reference}", not_executed="unavailable")
 
 
 def void(reference: str) -> str | None:
-    return _call("POST", f"/charges/{reference}/void")
+    return _call("POST", f"/charges/{reference}/void", not_executed="unavailable")

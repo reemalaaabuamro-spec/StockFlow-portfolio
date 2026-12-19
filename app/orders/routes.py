@@ -247,7 +247,7 @@ def resolve_order(
     db.rollback()  # no transaction or connection held during the provider call
 
     answer = provider.status(reference) if data.outcome == "paid" else provider.void(reference)
-    if answer is None:
+    if answer in (None, "unavailable"):
         raise HTTPException(503, "Payment provider did not answer, try again later")
     if data.outcome == "paid" and answer != "succeeded":
         raise HTTPException(409, f"The provider does not report a successful charge ({answer})")

@@ -214,10 +214,26 @@ def test_not_found_but_void_says_it_already_succeeded(fake, shop):
     assert (len(fake.charged()), stock()) == (1, 8)
 
 
-def test_provider_down_ends_in_review_with_the_stock_still_reserved(fake, shop, monkeypatch):
+def test_provider_down_ends_in_review_only_by_the_time_limit(fake, shop, monkeypatch):
     monkeypatch.setenv("PAYMENT_MAX_TRIES", "3")
     order_id = shop.order("tok_timeout_no_charge")
+    service.run_pending()  # sent, answer lost
     fake.control(status="503", void="503")
+    for _ in range(3):
+        make_due()
+        assert service.run_pending() == 1
+    assert (shop.status(order_id), attempt().tries) == ("payment_pending", 1)  # the outage used no try
+
+    change_attempts(sent_at=func.now() - timedelta(hours=1), next_run_at=func.now())
+    service.run_pending()
+
+    assert (shop.status(order_id), attempt().status, stock(), releases()) == ("payment_review", "needs_review", 8, 0)
+
+
+def test_too_many_unclear_answers_end_in_review_with_the_stock_still_reserved(fake, shop, monkeypatch):
+    monkeypatch.setenv("PAYMENT_MAX_TRIES", "3")
+    order_id = shop.order("tok_timeout_no_charge")
+    fake.control(status="processing")
     for _ in range(3):
         make_due()
         assert service.run_pending() == 1

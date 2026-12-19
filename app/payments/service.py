@@ -131,8 +131,8 @@ def claim_next() -> Claim | None:
 
 
 def ask_provider(claim: Claim) -> str | None:
-    """Returns a final outcome; "processing"; "unavailable" (charge not executed); or None when we got
-    no usable answer."""
+    """Returns a final outcome; "processing"; "unavailable" (charge not executed); "unanswered" (503 to a
+    status or void question); or None when we got no usable answer."""
     if claim.action == "charge":
         outcome = provider.charge(claim.reference, claim.amount, claim.token)
         if outcome == "unavailable":
@@ -145,6 +145,8 @@ def ask_provider(claim: Claim) -> str | None:
         if outcome == "not_found":
             # "Not found" may mean "not yet". Void blocks a late charge; only then is it safe to fail.
             outcome = provider.void(claim.reference)
+    if outcome == "unavailable":
+        return "unanswered"  # unlike a charge, this says nothing about the money
     return outcome if outcome in (*FINAL, "processing") else None
 
 
@@ -179,14 +181,14 @@ def record(claim: Claim, outcome: str | None):
         )
         if attempt is None:
             raise LostClaim()
-        healthy = outcome not in (None, "unavailable")
+        healthy = outcome not in (None, "unavailable", "unanswered")
         if outcome in FINAL:
             finish(db, attempt, outcome)
         else:
             if outcome == "unavailable":
                 attempt.status = "pending"  # explicitly not executed: charging again is allowed
             # An outage is not the order's fault: these calls do not use up its tries.
-            if attempt.status == "pending" or (claim.probe and not healthy):
+            if attempt.status == "pending" or outcome == "unanswered" or (claim.probe and not healthy):
                 attempt.tries -= 1
             # Review is only for real doubt ("sent"). A "pending" one expires into void, see claim_next.
             if attempt.status == "sent" and _out_of_retries(db, attempt):

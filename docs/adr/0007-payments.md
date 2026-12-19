@@ -30,3 +30,7 @@ a log line only; nothing sends it anywhere yet.
 
 Consequences: if the payment worker itself is stopped for more than 30 minutes, orders still `pending`
 are voided and failed when it returns, without being tried.
+
+## Later correction
+A 503 on `status` or `void` used up tries, so a short outage could send sent attempts to review. It no
+longer does (`tests/test_payment_outage.py`, which failed first). The admin resolve answers 503 as before.

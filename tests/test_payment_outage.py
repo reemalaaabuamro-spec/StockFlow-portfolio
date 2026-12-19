@@ -2,6 +2,7 @@
 
 import logging
 
+import pytest
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 from test_payments import attempt, change_attempts, fake, make_due, provider_url, releases, shop, stock  # noqa: F401
@@ -146,3 +147,43 @@ def test_recovery_does_not_wait_for_rows_locked_by_other_workers(fake, shop, mon
         db.commit()
 
     assert not circuit_open()
+
+
+@pytest.mark.parametrize(
+    "token,broken,final",
+    [
+        ("tok_charge_then_timeout", {"status": "503"}, "paid"),  # the status question is refused
+        ("tok_timeout_no_charge", {"void": "503"}, "payment_failed"),  # "not found", then the void is refused
+    ],
+)
+def test_a_503_while_asking_uses_no_try(fake, shop, monkeypatch, token, broken, final):
+    monkeypatch.setenv("PAYMENT_CIRCUIT_THRESHOLD", "1000")
+    monkeypatch.setenv("PAYMENT_MAX_TRIES", "2")
+    order_id = shop.order(token)
+    service.run_pending()  # the charge is sent and its answer is lost
+
+    fake.control(**broken)
+    for _ in range(4):
+        make_due()
+        service.run_pending()
+    assert (shop.status(order_id), attempt().status, attempt().tries) == ("payment_pending", "sent", 1)
+
+    fake.control()
+    make_due()
+    service.run_pending()
+    assert shop.status(order_id) == final
+    assert fake.charge_calls() == 1
+
+
+@pytest.mark.parametrize("outcome", ["paid", "failed"])
+def test_admin_resolve_during_an_outage_changes_nothing(fake, shop, client, monkeypatch, outcome):
+    monkeypatch.setenv("PAYMENT_MAX_TRIES", "1")
+    order_id = shop.order("tok_charge_then_timeout")
+    service.run_pending()
+    assert shop.status(order_id) == "payment_review"
+    fake.control(status="503", void="503")
+
+    response = client.post(f"/orders/{order_id}/resolve", json={"outcome": outcome}, headers=shop.headers)
+
+    assert response.status_code == 503
+    assert (shop.status(order_id), releases()) == ("payment_review", 0)

@@ -113,7 +113,9 @@ State is one row in `payment_circuit`, shared by the API and all workers.
 - While open: no provider calls; `POST /orders` answers 503 with `Retry-After` and reserves nothing
   (an idempotent replay is still answered). Every 30 s one worker sends one probe.
 - When the pause ends the API accepts orders again, so there is always something to probe.
-- A not-executed (503) call or a failed probe does not use up the attempt's tries.
+- A not-executed (503) call or a failed probe does not use up the attempt's tries. This includes a 503 to a
+  `status` or `void` question: we learned nothing, so the attempt stays `sent` and is asked again. The
+  30-minute limit still applies.
 - On recovery the backlog is rescheduled randomly over 60 s.
 - A `pending` attempt older than 30 minutes is voided, never sent to manual review. Its stock stays held
   until the provider is back to confirm the void.
