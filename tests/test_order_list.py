@@ -1,0 +1,118 @@
+"""GET /orders: newest first, one row per order, only the caller's company."""
+
+from datetime import datetime
+
+from alembic import command
+from alembic.config import Config
+from helpers import setup_shop, with_key
+from sqlalchemy import event, text
+from sqlalchemy.orm import Session
+
+from app.db import engine
+
+
+def admin_shop(client, register, name="Noor", email="admin@noor.example.com"):
+    headers = register(name, email)
+    warehouse_id, products = setup_shop(client, headers, {f"{name}-1": 100, f"{name}-2": 100})
+    return headers, warehouse_id, list(products.values())
+
+
+def place(client, headers, warehouse_id, quantities: dict[int, int]) -> int:
+    body = {
+        "warehouse_id": warehouse_id,
+        "payment_token": "tok_ok",
+        "items": [{"product_id": p, "quantity": q} for p, q in quantities.items()],
+    }
+    response = client.post("/orders", json=body, headers=with_key(headers))
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def execute(sql, **values):
+    with Session(engine) as db:
+        db.execute(text(sql), values)
+        db.commit()
+
+
+def ids(client, headers, **params):
+    response = client.get("/orders", params=params, headers=headers)
+    assert response.status_code == 200, response.text
+    return [row["id"] for row in response.json()]
+
+
+def test_a_row_has_the_totals_taken_at_purchase_time(client, register):
+    headers, warehouse, (first, second) = admin_shop(client, register)
+    order_id = place(client, headers, warehouse, {first: 2, second: 3})
+    client.put(f"/products/{first}", json={"sku": "Noor-1", "name": "x", "price": "99.00"}, headers=headers)
+
+    [row] = client.get("/orders", headers=headers).json()
+
+    assert set(row) == {"id", "status", "total_amount", "item_count", "created_by", "created_at"}
+    assert (row["id"], row["status"], row["total_amount"], row["item_count"]) == (order_id, "payment_pending", "50.00", 5)
+    assert isinstance(row["created_by"], int) and datetime.fromisoformat(row["created_at"])
+
+
+def test_newest_first_and_the_id_breaks_ties(client, register):
+    headers, warehouse, (first, _) = admin_shop(client, register)
+    a, b, c = (place(client, headers, warehouse, {first: 1}) for _ in range(3))
+    execute("UPDATE orders SET created_at = '2026-01-01' WHERE id <> :id", id=a)
+
+    assert ids(client, headers) == [a, c, b]
+
+
+def test_status_filter_and_pages(client, register):
+    headers, warehouse, (first, _) = admin_shop(client, register)
+    a, b, c = (place(client, headers, warehouse, {first: 1}) for _ in range(3))
+    execute("UPDATE orders SET status = 'paid' WHERE id = :id", id=b)
+
+    assert ids(client, headers, status="paid") == [b]
+    assert ids(client, headers, limit=2) == [c, b]
+    assert ids(client, headers, limit=2, offset=2) == [a]
+    for bad in ({"limit": 101}, {"limit": 0}, {"offset": -1}, {"status": "lost"}):
+        assert client.get("/orders", params=bad, headers=headers).status_code == 422
+
+
+def test_another_company_sees_none_of_them(client, register):
+    headers, warehouse, (first, _) = admin_shop(client, register)
+    mine = place(client, headers, warehouse, {first: 1})
+    other, other_warehouse, (product, _) = admin_shop(client, register, "Quds", "admin@quds.example.com")
+    theirs = place(client, other, other_warehouse, {product: 1})
+
+    assert (ids(client, headers), ids(client, other)) == ([mine], [theirs])
+    assert client.get("/orders").status_code in (401, 403)
+
+
+def test_the_number_of_queries_does_not_grow_with_the_rows(client, register):
+    headers, warehouse, (first, second) = admin_shop(client, register)
+
+    def count_queries():
+        statements = []
+
+        def record(*args):
+            statements.append(args[2])
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            ids(client, headers)
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+        return len(statements)
+
+    place(client, headers, warehouse, {first: 1, second: 1})
+    with_one = count_queries()
+    for _ in range(9):
+        place(client, headers, warehouse, {first: 1, second: 1})
+
+    assert count_queries() == with_one
+
+
+def test_the_migration_fills_totals_for_existing_orders(client, register):
+    headers, warehouse, (first, second) = admin_shop(client, register)
+    place(client, headers, warehouse, {first: 2, second: 1})
+    config = Config("alembic.ini")
+
+    command.downgrade(config, "0009")
+    command.upgrade(config, "head")
+
+    [row] = client.get("/orders", headers=headers).json()
+    assert (row["total_amount"], row["item_count"]) == ("30.00", 3)

@@ -36,6 +36,9 @@ class Order(Base):
     status: Mapped[str] = mapped_column(String(20))
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # Copied at purchase time (order items never change), so the list does not add them up each time.
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    item_count: Mapped[int]  # pieces, not lines
 
 
 class OrderItem(Base):

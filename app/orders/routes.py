@@ -4,7 +4,7 @@ import math
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from psycopg.errors import LockNotAvailable
@@ -135,12 +135,15 @@ def create_order(
         db.rollback()  # releases the claimed key: a failed request does not burn it
         raise HTTPException(404, "Warehouse or product not found")
 
+    total = sum(products[pid].price * quantity for pid, quantity in wanted.items())
     # One transaction for the whole order: any failure below undoes every stock change.
     order = Order(
         organization_id=org_id,
         warehouse_id=data.warehouse_id,
         status="payment_pending",
         created_by=membership.user_id,
+        total_amount=total,
+        item_count=sum(wanted.values()),
     )
     db.add(order)
     db.flush()
@@ -168,7 +171,7 @@ def create_order(
             organization_id=org_id,
             order_id=order.id,
             reference=f"pay_{uuid.uuid4().hex}",
-            amount=sum(products[pid].price * quantity for pid, quantity in wanted.items()),
+            amount=total,
             payment_token=data.payment_token,
         )
     )
@@ -207,6 +210,30 @@ def order_view(db: Session, order: Order) -> dict:
             for i in items
         ],
     }
+
+
+OrderStatus = Literal[
+    "payment_pending", "paid", "payment_failed", "payment_review", "payment_conflict",
+    "shipping_pending", "shipped", "shipping_review",
+]
+
+
+@router.get("")
+def list_orders(
+    status: OrderStatus | None = None,
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    membership: Membership = Depends(current_membership),
+    db: Session = Depends(get_db),
+):
+    """Newest first. Items are not included, see GET /orders/{id}."""
+    query = select(
+        Order.id, Order.status, Order.total_amount, Order.item_count, Order.created_by, Order.created_at
+    ).where(Order.organization_id == membership.organization_id)
+    if status is not None:
+        query = query.where(Order.status == status)
+    rows = db.execute(query.order_by(Order.created_at.desc(), Order.id.desc()).limit(limit).offset(offset))
+    return [{**row._mapping, "total_amount": str(row.total_amount)} for row in rows]
 
 
 @router.get("/{order_id}")
