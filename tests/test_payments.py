@@ -177,9 +177,8 @@ def test_charge_succeeded_but_the_answer_was_lost(fake, shop):
     assert (len(fake.charged()), fake.charge_calls(), stock(), releases()) == (1, 1, 8, 0)
 
 
-@pytest.mark.parametrize("token", ["tok_timeout_no_charge", "tok_503"])
-def test_request_that_charged_nothing_is_voided_then_failed(fake, shop, token):
-    order_id = shop.order(token)
+def test_request_that_charged_nothing_is_voided_then_failed(fake, shop):
+    order_id = shop.order("tok_timeout_no_charge")
     service.run_pending()
     assert (shop.status(order_id), attempt().status, stock()) == ("payment_pending", "sent", 8)
 
@@ -194,7 +193,7 @@ def test_request_that_charged_nothing_is_voided_then_failed(fake, shop, token):
 
 
 def test_processing_keeps_waiting(fake, shop):
-    order_id = shop.order("tok_503")
+    order_id = shop.order("tok_timeout_no_charge")
     service.run_pending()
     fake.control(status="processing")
     make_due()
@@ -235,6 +234,68 @@ def test_the_time_limit_also_leads_to_review(fake, shop):
     service.run_pending()
 
     assert shop.status(order_id) == "payment_review"
+
+
+# ---------------------------------------------------------------- 503: explicitly not executed
+
+
+def test_one_503_then_success_keeps_the_order(fake, shop):
+    order_id = shop.order("tok_503_once")
+    service.run_pending()
+    assert (shop.status(order_id), attempt().status, stock()) == ("payment_pending", "pending", 8)
+    assert service.run_pending() == 0  # waits for the backoff, does not hammer the provider
+
+    make_due()
+    service.run_pending()
+
+    assert shop.status(order_id) == "paid"
+    assert (fake.charge_calls(), len(fake.charged()), stock(), releases()) == (2, 1, 8, 0)
+
+
+def test_503_until_the_limit_ends_in_review_with_stock_reserved(fake, shop, monkeypatch):
+    monkeypatch.setenv("PAYMENT_MAX_TRIES", "3")
+    order_id = shop.order("tok_503")
+    for _ in range(3):
+        make_due()
+        assert service.run_pending() == 1
+
+    assert shop.status(order_id) == "payment_review"
+    assert (attempt().status, attempt().tries, fake.charge_calls()) == ("needs_review", 3, 3)
+    assert (fake.charged(), stock(), releases()) == ([], 8, 0)
+
+
+def test_charged_but_answered_503_is_not_charged_twice(fake, shop):
+    order_id = shop.order("tok_charge_then_503")
+    service.run_pending()
+    assert (attempt().status, len(fake.charged())) == ("pending", 1)
+
+    make_due()
+    service.run_pending()  # sends the same reference again; the provider recognises it
+
+    assert shop.status(order_id) == "paid"
+    assert (fake.charge_calls(), len(fake.charged()), stock()) == (2, 1, 8)
+
+
+def test_provider_unreachable_is_retried_not_failed(fake, shop, monkeypatch, provider_url):
+    order_id = shop.order("tok_ok")
+    monkeypatch.setenv("PAYMENT_PROVIDER_URL", "http://127.0.0.1:1")  # nothing listens there
+    service.run_pending()
+    assert (shop.status(order_id), attempt().status) == ("payment_pending", "pending")
+
+    monkeypatch.setenv("PAYMENT_PROVIDER_URL", provider_url)
+    make_due()
+    service.run_pending()
+    assert shop.status(order_id) == "paid"
+
+
+def test_the_time_limit_counts_from_the_first_send(fake, shop):
+    shop.order("tok_503")
+    service.run_pending()
+    first_sent = attempt().sent_at
+    make_due()
+    service.run_pending()
+
+    assert attempt().sent_at == first_sent and attempt().tries == 2
 
 
 # ---------------------------------------------------------------- crashes, leases, concurrency
@@ -418,9 +479,9 @@ def test_demo_kill_the_worker_after_the_payment_succeeded_but_before_it_answered
 
 
 def test_mixed_faults_keep_money_and_stock_consistent(fake, shop):
-    tokens = ["tok_ok", "tok_decline", "tok_503", "tok_charge_then_timeout"]
+    tokens = ["tok_ok", "tok_decline", "tok_503_once", "tok_charge_then_503", "tok_charge_then_timeout"]
     chooser = random.Random(7)
-    chosen = [chooser.choice(tokens) for _ in range(9)] + tokens[:1]
+    chosen = tokens + [chooser.choice(tokens) for _ in range(5)]
     for token in chosen:
         shop.order(token, quantity=1)
 

@@ -8,9 +8,11 @@ any database transaction. An attempt that may have reached the provider (`sent`)
 the worker asks `status`, and fails the order only after `void` is confirmed.
 
 ## Consequences
-- One brief provider error (a 503 on the first call) ends the order as `payment_failed`, because the retry
-  voids instead of charging again. Safe, but it loses sales. Re-sending `charge` with the same reference
-  (the provider is idempotent) is the alternative to weigh if this matters.
+- A 503 (or a failed connection) on `charge` means "not executed": the attempt returns to `pending` and is
+  charged again with the same reference after backoff. The first version treated it like a timeout, so one
+  brief provider error failed a good customer's order. A timeout stays `sent` and is never re-charged.
+  This relies on the provider deduplicating by reference; if a 503 was wrong, that is what prevents a
+  second charge. After the retry limit the order goes to review, where it may turn out to be paid.
 - A worker handles one attempt at a time. A hanging provider limits each worker to one attempt per timeout
   (10 s), so throughput needs several workers. Not measured yet.
 - `payment_review` orders keep their stock and there is no list endpoint for them yet.

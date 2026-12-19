@@ -44,6 +44,8 @@ checked first. The worker commits `sent` immediately before calling `charge`.
 | `pending` | worker claims it | `sent`, then `charge` | `payment_pending` | reserved |
 | `sent` | succeeded | `succeeded` | `paid` | stays taken |
 | `sent` | declined | `declined` | `payment_failed` | released |
+| `sent` | charge answers 503, or we never connected | `pending` (charge again after backoff) | `payment_pending` | reserved |
+| `pending` | retry limit or deadline reached | `needs_review` | `payment_review` | reserved |
 | `sent` | no answer, or worker died | `sent` (retry later) | `payment_pending` | reserved |
 | `sent` (on retry) | `status` = succeeded / declined | as above | as above | as above |
 | `sent` (on retry) | `status` = processing | `sent` | `payment_pending` | reserved |
@@ -59,7 +61,10 @@ checked first. The worker commits `sent` immediately before calling `charge`.
 
 1. Stock is released in the same transaction that makes the order `payment_failed`, through
    `inventory`, with a `release` stock movement. So it happens exactly once.
-2. A retry never calls `charge` again. It asks `status`, and voids if the reference is unknown.
+2. A `sent` attempt never calls `charge` again: it asks `status`, and voids if the reference is unknown.
+   Only an explicit "not executed" answer to `charge` (503, or no connection) puts it back to `pending`.
+   The reference is sent as the idempotency key, so even a wrong 503 cannot charge twice. The time
+   limit counts from the first send.
 3. Fencing protects our database, not the provider. A stalled worker that wakes up and calls `charge`
    after the reference was voided is stopped by the provider.
 4. A declined payment ends the order. Trying another card means a new order.

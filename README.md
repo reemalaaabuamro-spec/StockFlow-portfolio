@@ -27,7 +27,7 @@ If the server says port 8000 is already in use, an older server is still running
 - CSV import worker: `.venv\Scripts\python -m app.imports.worker`
 
 `payment_token` in the order picks what the fake provider does: `tok_ok`, `tok_decline`,
-`tok_timeout_no_charge`, `tok_charge_then_timeout`, `tok_503`. To see a timeout, lower
+`tok_timeout_no_charge`, `tok_charge_then_timeout`, `tok_503`, `tok_503_once`, `tok_charge_then_503`. To see a timeout, lower
 `PAYMENT_TIMEOUT_SECONDS` below 1.5. Then poll `GET /orders/{id}`.
 
 After pulling new code run `.venv\Scripts\alembic upgrade head`.

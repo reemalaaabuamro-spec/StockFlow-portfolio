@@ -104,7 +104,7 @@ def claim_next() -> Claim | None:
             first = attempt.status == "pending"
             if first:
                 attempt.status = "sent"  # committed BEFORE the call: "may have reached the provider"
-                attempt.sent_at = func.now()
+                attempt.sent_at = attempt.sent_at or func.now()  # first send: the time limit starts here
             attempt.tries += 1
             attempt.claim_number += 1
             attempt.lease_expires_at = func.now() + _seconds(lease_seconds())
@@ -117,9 +117,11 @@ def claim_next() -> Claim | None:
 
 
 def ask_provider(claim: Claim) -> str | None:
-    """Returns a final outcome, or None when we still do not know."""
+    """Returns a final outcome, "unavailable" (charge not executed), or None when we do not know."""
     if claim.first:
         outcome = provider.charge(claim.reference, claim.amount, claim.token)
+        if outcome == "unavailable":
+            return outcome
     else:  # a retry never charges again
         outcome = provider.status(claim.reference)
         if outcome == "not_found":
@@ -158,11 +160,13 @@ def record(claim: Claim, outcome: str | None):
         )
         if attempt is None:
             raise LostClaim()
-        if outcome:
+        if outcome in FINAL:
             finish(db, attempt, outcome)
         elif _out_of_retries(db, attempt):
             _to_review(db, attempt)
         else:
+            if outcome == "unavailable":
+                attempt.status = "pending"  # explicitly not executed: charging again is allowed
             attempt.next_run_at = func.now() + _seconds(backoff_seconds(attempt.tries))
             attempt.lease_expires_at = None
         db.commit()

@@ -8,7 +8,7 @@ The payment token picks what happens to a charge; POST /_control changes status/
 import threading
 import time
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
 
@@ -29,9 +29,12 @@ def create_app() -> FastAPI:
     lock = threading.Lock()
     records: dict[str, str] = {}  # reference -> succeeded | declined | voided
     state = {"control": Control(), "charged": [], "charge_calls": 0}
+    failed_once: set[str] = set()
 
     @app.post("/charges")
-    def charge(data: Charge):
+    def charge(data: Charge, idempotency_key: str = Header()):
+        if idempotency_key != data.reference:
+            raise HTTPException(400, "Idempotency-Key must be the reference")
         hang = state["control"].hang_seconds
         with lock:
             state["charge_calls"] += 1
@@ -43,11 +46,18 @@ def create_app() -> FastAPI:
         if data.token == "tok_503":
             raise HTTPException(503, "unavailable")
         with lock:
+            first_503 = data.token in ("tok_503_once", "tok_charge_then_503") and data.reference not in failed_once
+            failed_once.add(data.reference)
+        if data.token == "tok_503_once" and first_503:
+            raise HTTPException(503, "unavailable")
+        with lock:
             outcome = records.setdefault(data.reference, "declined" if data.token == "tok_decline" else "succeeded")
             if outcome == "succeeded":
                 state["charged"].append(data.reference)
         if data.token == "tok_charge_then_timeout":  # money taken, answer too late
             time.sleep(hang)
+        if data.token == "tok_charge_then_503" and first_503:  # a misleading 503: it DID charge
+            raise HTTPException(503, "unavailable")
         return {"status": outcome}
 
     @app.get("/charges/{reference}")
@@ -77,6 +87,7 @@ def create_app() -> FastAPI:
     @app.post("/_reset")
     def reset():
         records.clear()
+        failed_once.clear()
         state.update(control=Control(), charged=[], charge_calls=0)
         return {}
 
