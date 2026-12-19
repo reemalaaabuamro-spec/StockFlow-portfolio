@@ -1,7 +1,7 @@
 """Client for the (simulated) shipping and notification service.
 
 create/lookup return (answer, tracking_number). answer: "created", "not_found" (lookup only),
-"unavailable" (create only: 503 or never connected, so nothing was done) or None (we do not know).
+"unavailable" (503 or never connected: a create did nothing, a lookup told us nothing) or None (we do not know).
 """
 
 import os
@@ -38,7 +38,7 @@ def create(reference: str, order_id: int) -> tuple[str | None, str | None]:
 
 
 def lookup(reference: str) -> tuple[str | None, str | None]:
-    return _call("GET", f"/shipments/{reference}")
+    return _call("GET", f"/shipments/{reference}", "unavailable")
 
 
 def notify(key: str, order_id: int, kind: str) -> bool:

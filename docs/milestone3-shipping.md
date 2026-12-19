@@ -47,7 +47,9 @@ open payment conflict and is not `payment_conflict`.
 
 ## Limits
 
-503 does not use up tries. 8 ambiguous tries, or **24 hours**, lead to review. A 30-minute limit like
+A 503 does not use up tries. On `create` it means nothing was done (back to `pending`); on `lookup` it means we
+learned nothing (stays `sent`, never create). 8 ambiguous tries, or **24 hours** since the order was queued,
+lead to review. A 30-minute limit like
 payments would send every order to review during a one-hour outage, and nothing here is urgent enough:
 the money is taken and the stock is already set aside.
 

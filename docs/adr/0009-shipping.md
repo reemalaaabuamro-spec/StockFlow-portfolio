@@ -35,5 +35,8 @@ before and after sending; admin retry permissions and audit; a failed notificati
 Breaking any of these makes a test fail: the conflict check at claim or before re-creating, protection of
 `payment_conflict` from `shipped`, fencing, lookup before create, the separate circuit, 503 not using tries.
 
+Found in the milestone review: a 503 on `lookup` used up tries, so an outage could send a shipment that
+already existed to review. Fixed, with a test that failed first.
+
 `scripts/demo_milestone3.py` runs real processes and kills the workers: one charge, one stock deduction,
 one shipment, one notification.

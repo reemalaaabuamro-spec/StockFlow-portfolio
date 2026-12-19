@@ -191,13 +191,31 @@ def test_an_explicit_503_does_not_use_up_tries(fake, shop, monkeypatch):
     assert (shop.status(order_id), shipment(order_id).tries) == ("shipping_pending", 1)
 
 
+def test_a_503_on_lookup_uses_no_try_and_never_creates(fake, shop, monkeypatch):
+    monkeypatch.setenv("SHIPPING_MAX_TRIES", "2")
+    order_id = paid_order(shop)
+    fake.control(shipping="create_then_timeout")
+    service.run_pending()
+
+    fake.control(shipping="503")
+    for _ in range(4):
+        make_due()
+        service.run_pending()
+    assert (shop.status(order_id), shipment(order_id).status, shipment(order_id).tries) == ("shipping_pending", "sent", 1)
+    assert ledger(fake)["create_calls"] == 1
+
+    fake.control()
+    make_due()
+    service.run_pending()
+    assert shop.status(order_id) == "shipped"
+
+
 def test_unanswered_too_often_or_too_long_goes_to_review_without_cancelling(fake, shop, monkeypatch):
     monkeypatch.setenv("SHIPPING_MAX_TRIES", "2")
     silent = paid_order(shop)
     fake.control(shipping="timeout_no_create")
     service.run_pending()
-    fake.control(shipping="503")  # the lookup fails too
-    make_due()
+    make_due()  # looked up, not found, created again: still no answer
     service.run_pending()
     assert (shop.status(silent), shipment(silent).status) == ("shipping_review", "needs_review")
 

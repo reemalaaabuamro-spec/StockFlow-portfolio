@@ -148,6 +148,8 @@ def ask_provider(claim: Claim) -> tuple[str | None, str | None]:
         if not may_create(claim.shipment_id):  # checked before EVERY create
             return "hold", None
         return provider.create(claim.reference, claim.order_id)  # same reference: cannot ship twice
+    if answer == "unavailable":
+        return "lookup_unavailable", None  # unlike a create, this says nothing about the shipment
     return answer, tracking
 
 
@@ -165,7 +167,7 @@ def record(claim: Claim, answer: str | None, tracking: str | None):
         if shipment is None:
             log.warning("shipment %s: claim lost, result discarded", claim.shipment_id)
             return
-        healthy = answer not in (None, "unavailable")
+        healthy = answer not in (None, "unavailable", "lookup_unavailable")
         if answer == "created":
             shipment.status = "created"
             shipment.tracking_number = tracking
@@ -181,7 +183,7 @@ def record(claim: Claim, answer: str | None, tracking: str | None):
         else:
             if answer in ("unavailable", "hold"):
                 shipment.status = "pending"  # nothing was created
-            if shipment.status == "pending" or (claim.probe and not healthy):
+            if shipment.status == "pending" or answer == "lookup_unavailable" or (claim.probe and not healthy):
                 shipment.tries -= 1  # an outage or a held order is not a failed try
             if shipment.status == "sent" and shipment.tries >= max_tries():
                 _to_review(db, shipment)
