@@ -61,3 +61,34 @@ class PaymentCircuit(Base):
     failures: Mapped[int] = mapped_column(default=0)  # consecutive calls with no usable answer
     opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     open_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class WebhookEvent(Base):
+    """Every processed provider event. The primary key is what makes a redelivery harmless."""
+
+    __tablename__ = "webhook_events"
+
+    event_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    reference: Mapped[str] = mapped_column(String(64))
+    outcome: Mapped[str] = mapped_column(String(20))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PaymentConflict(Base):
+    """The provider contradicts what we settled. A person has to look; nothing is moved automatically."""
+
+    __tablename__ = "payment_conflicts"
+    __table_args__ = (
+        UniqueConstraint("attempt_id", "reason", name="uq_payment_conflicts_attempt_reason"),
+        ForeignKeyConstraint(["organization_id", "order_id"], ["orders.organization_id", "orders.id"]),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"))
+    order_id: Mapped[int]
+    attempt_id: Mapped[int] = mapped_column(ForeignKey("payment_attempts.id"))
+    reason: Mapped[str] = mapped_column(String(40))
+    claimed_outcome: Mapped[str] = mapped_column(String(20))
+    claimed_amount: Mapped[Decimal] = mapped_column(Numeric(20, 2))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

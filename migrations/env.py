@@ -1,5 +1,6 @@
 from alembic import context
 
+from app.audit import models as audit_models  # noqa: F401
 from app.auth import models as auth_models  # noqa: F401  (registers the tables)
 from app.catalog import models as catalog_models  # noqa: F401
 from app.imports import models as imports_models  # noqa: F401

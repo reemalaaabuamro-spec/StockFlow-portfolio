@@ -30,6 +30,11 @@ If the server says port 8000 is already in use, an older server is still running
 `tok_timeout_no_charge`, `tok_charge_then_timeout`, `tok_503`, `tok_503_once`, `tok_charge_then_503`. To see a timeout, lower
 `PAYMENT_TIMEOUT_SECONDS` below 1.5. Then poll `GET /orders/{id}`.
 
+**Webhooks:** set `PAYMENT_WEBHOOK_SECRET` (at least 32 random characters) in `.env`, then restart the
+API and the fake provider. To send one, call `POST http://127.0.0.1:8100/_webhook` with
+`{"url": "http://127.0.0.1:8000/webhooks/payments", "reference": "pay_...", "outcome": "succeeded",
+"amount": "20.00"}`. Admins see contradictions at `GET /payment-conflicts`.
+
 After pulling new code run `.venv\Scripts\alembic upgrade head`.
 
 ## First-time setup (Windows, PowerShell)
