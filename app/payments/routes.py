@@ -11,6 +11,7 @@ from app.inventory.models import Stock
 from app.orders.models import Order, OrderItem
 from app.payments import webhooks
 from app.payments.models import PaymentAttempt, PaymentConflict
+from app.shipping.models import Shipment
 
 router = APIRouter(tags=["payments"])
 
@@ -60,6 +61,7 @@ def conflict_view(db: Session, conflict: PaymentConflict) -> dict:
             AuditLog.entity_id == conflict.id,
         )
     )
+    shipment = db.scalar(select(Shipment).where(Shipment.order_id == order.id))
     items = db.execute(
         select(OrderItem.product_id, OrderItem.quantity, func.coalesce(Stock.quantity, 0))
         .outerjoin(Stock, (Stock.product_id == OrderItem.product_id) & (Stock.warehouse_id == order.warehouse_id))
@@ -79,6 +81,10 @@ def conflict_view(db: Session, conflict: PaymentConflict) -> dict:
         "attempt_status": attempt.status,
         "settled_at": attempt.finished_at,  # for a voided attempt: the void time
         "webhook_at": conflict.created_at,
+        # tells the admin whether the goods already left
+        "shipment": None
+        if shipment is None
+        else {"status": shipment.status, "tracking_number": shipment.tracking_number},
         "items": [{"product_id": p, "quantity": q, "available": a} for p, q, a in items],
         "closed": None
         if closing is None

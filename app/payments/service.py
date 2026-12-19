@@ -23,6 +23,7 @@ from app.inventory import service as inventory
 from app.orders.models import Order, OrderItem
 from app.payments import circuit, provider
 from app.payments.models import PaymentAttempt
+from app.shipping.service import queue_shipment
 
 log = logging.getLogger("stockflow.payments")
 
@@ -156,6 +157,7 @@ def finish(db: Session, attempt: PaymentAttempt, outcome: str):
     order = db.get(Order, attempt.order_id, with_for_update=True)
     if outcome == "succeeded":
         order.status = "paid"
+        queue_shipment(db, order)  # same transaction
         return
     order.status = "payment_failed"
     items = dict(

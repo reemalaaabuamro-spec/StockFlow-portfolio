@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from psycopg.errors import LockNotAvailable
-from sqlalchemy import select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.auth.models import Membership
 from app.auth.security import current_membership, require_role
 from app.catalog.models import Product
+from app.audit.models import AuditLog
 from app.db import get_db
 from app.inventory import service as inventory
 from app.inventory.models import Warehouse
@@ -23,6 +24,7 @@ from app.orders.models import IdempotencyKey, Order, OrderItem
 from app.payments import service as payments
 from app.payments import circuit, provider
 from app.payments.models import PaymentAttempt
+from app.shipping.models import Shipment
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
@@ -193,6 +195,7 @@ def order_view(db: Session, order: Order) -> dict:
         "id": order.id,
         "warehouse_id": order.warehouse_id,
         "status": order.status,
+        "tracking_number": db.scalar(select(Shipment.tracking_number).where(Shipment.order_id == order.id)),
         "items": [
             {
                 "product_id": i.product_id,
@@ -255,5 +258,50 @@ def resolve_order(
     if attempt is None:  # another admin was faster
         raise HTTPException(409, "Order is not waiting for review")
     payments.finish(db, attempt, "succeeded" if data.outcome == "paid" else "voided")
+    db.commit()
+    return order_view(db, find_order(db, organization_id, order_id))
+
+
+class RetryShippingIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    note: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/{order_id}/shipping/retry")
+def retry_shipping(
+    order_id: int,
+    data: RetryShippingIn,
+    membership: Membership = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    """Puts a shipment from manual review back in the queue. The worker looks it up before creating."""
+    organization_id = membership.organization_id
+    find_order(db, organization_id, order_id)
+    shipment = db.scalar(
+        select(Shipment)
+        .where(
+            Shipment.organization_id == organization_id,
+            Shipment.order_id == order_id,
+            Shipment.status == "needs_review",
+        )
+        .with_for_update()
+    )
+    if shipment is None:
+        raise HTTPException(409, "Shipment is not waiting for review")
+    shipment.status, shipment.tries = "sent", 0
+    shipment.queued_at = shipment.next_run_at = func.now()
+    order = db.get(Order, order_id, with_for_update=True)
+    if order.status == "shipping_review":
+        order.status = "shipping_pending"
+    db.add(
+        AuditLog(
+            organization_id=organization_id,
+            user_id=membership.user_id,
+            action="shipment.retried",
+            entity_id=shipment.id,
+            note=data.note,
+        )
+    )
     db.commit()
     return order_view(db, find_order(db, organization_id, order_id))

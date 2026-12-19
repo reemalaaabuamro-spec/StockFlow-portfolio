@@ -30,6 +30,9 @@ class Control(BaseModel):
     status: str | None = None  # None (honest), "503", "processing", "not_found"
     void: str | None = None  # None (honest), "503"
     hang_seconds: float = 1.5
+    # None, "503", "timeout_no_create", "create_then_timeout"
+    shipping: str | None = None
+    notifications: str | None = None  # None, "503"
 
 
 class SendWebhook(BaseModel):
@@ -39,6 +42,16 @@ class SendWebhook(BaseModel):
     amount: str
     event_id: str | None = None
     copies: int = 1  # sent at the same moment, to test duplicates
+
+
+class NewShipment(BaseModel):
+    reference: str
+    order_id: int
+
+
+class Notification(BaseModel):
+    order_id: int
+    kind: str
 
 
 def create_app() -> FastAPI:
@@ -99,6 +112,46 @@ def create_app() -> FastAPI:
             records[reference] = "voided"
         return {"status": "voided"}
 
+    shipments: dict[str, str] = {}  # reference -> tracking number
+    create_calls = [0]
+    notifications: dict[str, int] = {}  # idempotency key -> order id
+
+    @app.post("/shipments")
+    def create_shipment(data: NewShipment, idempotency_key: str = Header()):
+        control = state["control"]
+        with lock:
+            create_calls[0] += 1
+        if control.shipping == "503":
+            raise HTTPException(503, "unavailable")
+        if control.shipping == "timeout_no_create":
+            time.sleep(control.hang_seconds)
+            raise HTTPException(504, "lost")
+        with lock:
+            tracking = shipments.setdefault(idempotency_key, f"TRK-{len(shipments) + 1}")  # once per key
+        if control.shipping == "create_then_timeout":
+            time.sleep(control.hang_seconds)
+        return {"status": "created", "tracking_number": tracking}
+
+    @app.get("/shipments/{reference}")
+    def get_shipment(reference: str):
+        if state["control"].shipping == "503":
+            raise HTTPException(503, "unavailable")
+        if reference not in shipments:
+            return {"status": "not_found"}
+        return {"status": "created", "tracking_number": shipments[reference]}
+
+    @app.post("/notifications")
+    def notification(data: Notification, idempotency_key: str = Header()):
+        if state["control"].notifications == "503":
+            raise HTTPException(503, "unavailable")
+        with lock:
+            notifications.setdefault(idempotency_key, data.order_id)  # the receiver deduplicates
+        return {"status": "accepted"}
+
+    @app.get("/_shipping_ledger")
+    def shipping_ledger():
+        return {"shipments": shipments, "create_calls": create_calls[0], "notifications": notifications}
+
     @app.post("/_webhook")
     def webhook(data: SendWebhook):
         event = data.model_dump(include={"reference", "outcome", "amount"})
@@ -123,6 +176,9 @@ def create_app() -> FastAPI:
     def reset():
         records.clear()
         failed_once.clear()
+        shipments.clear()
+        notifications.clear()
+        create_calls[0] = 0
         state.update(control=Control(), charged=[], charge_calls=0)
         return {}
 
