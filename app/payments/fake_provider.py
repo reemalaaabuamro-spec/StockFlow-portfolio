@@ -19,6 +19,7 @@ class Charge(BaseModel):
 
 
 class Control(BaseModel):
+    charge: str | None = None  # None (the token decides), "503": the provider is down
     status: str | None = None  # None (honest), "503", "processing", "not_found"
     void: str | None = None  # None (honest), "503"
     hang_seconds: float = 1.5
@@ -38,6 +39,9 @@ def create_app() -> FastAPI:
         hang = state["control"].hang_seconds
         with lock:
             state["charge_calls"] += 1
+        if state["control"].charge == "503":
+            raise HTTPException(503, "unavailable")
+        with lock:
             if data.reference in records:  # same reference never charges twice; voided stays voided
                 return {"status": records[data.reference]}
         if data.token == "tok_timeout_no_charge":  # the request is lost: nothing happens

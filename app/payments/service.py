@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.db import engine
 from app.inventory import service as inventory
 from app.orders.models import Order, OrderItem
-from app.payments import provider
+from app.payments import circuit, provider
 from app.payments.models import PaymentAttempt
 
 log = logging.getLogger("stockflow.payments")
@@ -67,7 +67,8 @@ class Claim:
     reference: str
     amount: Decimal
     token: str
-    first: bool  # True: never sent before, so charging is safe
+    action: str  # "charge" (never sent: safe), "check" (may have arrived), "expire" (too old: void)
+    probe: bool = False  # the single test call while the circuit is open
 
 
 def _out_of_retries(db: Session, attempt: PaymentAttempt) -> bool:
@@ -84,13 +85,18 @@ def _to_review(db: Session, attempt: PaymentAttempt):
 def claim_next() -> Claim | None:
     with Session(engine) as db:
         while True:
+            allowed, probing = circuit.enter(db)
+            if not allowed:
+                return None
+            conditions = [
+                PaymentAttempt.status.in_(("pending", "sent")),
+                or_(PaymentAttempt.lease_expires_at.is_(None), PaymentAttempt.lease_expires_at < func.now()),
+            ]
+            if probing is None:  # a probe may take any waiting attempt, whatever its backoff
+                conditions.append(PaymentAttempt.next_run_at <= func.now())
             attempt = db.scalar(
                 select(PaymentAttempt)
-                .where(
-                    PaymentAttempt.status.in_(("pending", "sent")),
-                    PaymentAttempt.next_run_at <= func.now(),
-                    or_(PaymentAttempt.lease_expires_at.is_(None), PaymentAttempt.lease_expires_at < func.now()),
-                )
+                .where(*conditions)
                 .order_by(PaymentAttempt.next_run_at, PaymentAttempt.id)
                 .limit(1)
                 .with_for_update(skip_locked=True)
@@ -101,33 +107,44 @@ def claim_next() -> Claim | None:
                 _to_review(db, attempt)
                 db.commit()
                 continue
-            first = attempt.status == "pending"
-            if first:
+            if attempt.status == "sent":
+                action = "check"
+            elif db.scalar(select(func.now())) - attempt.created_at > deadline():
+                action = "expire"  # every answer was "not executed" for too long: give the stock back
+            else:
+                action = "charge"
                 attempt.status = "sent"  # committed BEFORE the call: "may have reached the provider"
                 attempt.sent_at = attempt.sent_at or func.now()  # first send: the time limit starts here
+            if probing is not None:
+                circuit.reserve_probe(db, probing)
             attempt.tries += 1
             attempt.claim_number += 1
             attempt.lease_expires_at = func.now() + _seconds(lease_seconds())
             db.flush()
             claim = Claim(
-                attempt.id, attempt.claim_number, attempt.reference, attempt.amount, attempt.payment_token, first
+                attempt.id, attempt.claim_number, attempt.reference, attempt.amount, attempt.payment_token,
+                action, probing is not None,
             )
             db.commit()
             return claim
 
 
 def ask_provider(claim: Claim) -> str | None:
-    """Returns a final outcome, "unavailable" (charge not executed), or None when we do not know."""
-    if claim.first:
+    """Returns a final outcome; "processing"; "unavailable" (charge not executed); or None when we got
+    no usable answer."""
+    if claim.action == "charge":
         outcome = provider.charge(claim.reference, claim.amount, claim.token)
         if outcome == "unavailable":
             return outcome
+    elif claim.action == "expire":
+        # Even after "not executed" answers, never fail an order without the void.
+        outcome = provider.void(claim.reference)
     else:  # a retry never charges again
         outcome = provider.status(claim.reference)
         if outcome == "not_found":
             # "Not found" may mean "not yet". Void blocks a late charge; only then is it safe to fail.
             outcome = provider.void(claim.reference)
-    return outcome if outcome in FINAL else None
+    return outcome if outcome in (*FINAL, "processing") else None
 
 
 def finish(db: Session, attempt: PaymentAttempt, outcome: str):
@@ -154,21 +171,28 @@ def record(claim: Claim, outcome: str | None):
             .where(
                 PaymentAttempt.id == claim.attempt_id,
                 PaymentAttempt.claim_number == claim.claim_number,
-                PaymentAttempt.status == "sent",
+                PaymentAttempt.status.in_(("pending", "sent")),  # "pending": an expired one being voided
             )
             .with_for_update()
         )
         if attempt is None:
             raise LostClaim()
+        healthy = outcome not in (None, "unavailable")
         if outcome in FINAL:
             finish(db, attempt, outcome)
-        elif _out_of_retries(db, attempt):
-            _to_review(db, attempt)
         else:
             if outcome == "unavailable":
                 attempt.status = "pending"  # explicitly not executed: charging again is allowed
-            attempt.next_run_at = func.now() + _seconds(backoff_seconds(attempt.tries))
-            attempt.lease_expires_at = None
+            # An outage is not the order's fault: these calls do not use up its tries.
+            if attempt.status == "pending" or (claim.probe and not healthy):
+                attempt.tries -= 1
+            # Review is only for real doubt ("sent"). A "pending" one expires into void, see claim_next.
+            if attempt.status == "sent" and _out_of_retries(db, attempt):
+                _to_review(db, attempt)
+            else:
+                attempt.next_run_at = func.now() + _seconds(backoff_seconds(max(attempt.tries, 1)))
+                attempt.lease_expires_at = None
+        circuit.note(db, healthy)
         db.commit()
 
 

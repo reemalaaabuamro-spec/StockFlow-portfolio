@@ -45,7 +45,7 @@ checked first. The worker commits `sent` immediately before calling `charge`.
 | `sent` | succeeded | `succeeded` | `paid` | stays taken |
 | `sent` | declined | `declined` | `payment_failed` | released |
 | `sent` | charge answers 503, or we never connected | `pending` (charge again after backoff) | `payment_pending` | reserved |
-| `pending` | retry limit or deadline reached | `needs_review` | `payment_review` | reserved |
+| `pending` | older than the deadline, `void` confirmed | `voided` (or `succeeded` if void says so) | `payment_failed` (or `paid`) | released (or taken) |
 | `sent` | no answer, or worker died | `sent` (retry later) | `payment_pending` | reserved |
 | `sent` (on retry) | `status` = succeeded / declined | as above | as above | as above |
 | `sent` (on retry) | `status` = processing | `sent` | `payment_pending` | reserved |
@@ -78,7 +78,7 @@ checked first. The worker commits `sent` immediately before calling `charge`.
 | Provider call timeout | 10 s | the slow case in the scenario |
 | Lease | 120 s | far longer than `status` + `void` both timing out; the margin costs little |
 | Delay between retries | 5 s, doubling, max 5 min, with random jitter (50-100 %) | do not hammer a provider that is down, and do not return all at once |
-| Move to review after | 8 tries or 30 minutes | stock cannot stay held forever |
+| Move to review after | 8 tries or 30 minutes | only for doubt (`sent`); calls that were not executed do not use up tries |
 
 No heartbeat: one claim covers at most two calls (20 s), well inside the lease. Imports need one because
 a job runs much longer than its lease.
@@ -95,7 +95,8 @@ Each is an automated test against a fake provider that keeps its own ledger of c
 5. Worker killed (a) after committing `sent`, before the call, and (b) after the call, before recording:
    a second worker finishes; at most one charge per order.
 6. A worker that lost its lease cannot write a result.
-7. Provider down: the order reaches `payment_review` at the limit, stock still reserved, no charge.
+7. Provider down for a long time, then back: no order goes to review, every order is paid once.
+   Only real doubt (timeouts past the limit) reaches `payment_review`.
 8. While a provider call hangs, another order for the same product still completes.
 9. Repeating `POST /orders` with the same `Idempotency-Key` creates no second attempt.
 10. Another company gets 404 on the order and cannot resolve it; an employee cannot resolve.
@@ -103,6 +104,19 @@ Each is an automated test against a fake provider that keeps its own ledger of c
     process is killed in the middle. A second worker finishes: one charge, stock taken once, order `paid`.
 12. After a mixed run of faults: every `paid` order has exactly one successful charge, no other order has
     one, and stock equals the initial amount minus the items of orders that are not `payment_failed`.
+
+## Provider outage (circuit breaker)
+
+State is one row in `payment_circuit`, shared by the API and all workers.
+
+- 5 calls in a row without a usable answer (503, no connection, timeout) open the circuit and log one alert.
+- While open: no provider calls; `POST /orders` answers 503 with `Retry-After` and reserves nothing
+  (an idempotent replay is still answered). Every 30 s one worker sends one probe.
+- When the pause ends the API accepts orders again, so there is always something to probe.
+- A not-executed (503) call or a failed probe does not use up the attempt's tries.
+- On recovery the backlog is rescheduled randomly over 60 s.
+- A `pending` attempt older than 30 minutes is voided, never sent to manual review. Its stock stays held
+  until the provider is back to confirm the void.
 
 ## Fake provider
 

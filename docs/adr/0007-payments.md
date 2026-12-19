@@ -21,3 +21,12 @@ the worker asks `status`, and fails the order only after `void` is confirmed.
 `tests/test_payments.py`: every row of the state table, simulated crashes between the three steps, a real
 kill of the worker after the charge succeeded, and a mixed-fault invariant check. Removing the claim-number
 check, charging again on retry, or failing without `void` each makes tests fail.
+
+## Addendum: circuit breaker
+Retrying 503s alone would, in a one-hour outage, push hundreds of orders through their retry limit. A
+breaker in the database stops the calls, refuses new orders while paused, and resumes the backlog over a
+window. Expired "not executed" attempts are voided rather than reviewed or failed blindly. The alert is
+a log line only; nothing sends it anywhere yet.
+
+Consequences: if the payment worker itself is stopped for more than 30 minutes, orders still `pending`
+are voided and failed when it returns, without being tried.

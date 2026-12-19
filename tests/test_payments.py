@@ -56,6 +56,7 @@ def fake(provider_url, monkeypatch):
     monkeypatch.setenv("PAYMENT_PROVIDER_URL", provider_url)
     monkeypatch.setenv("PAYMENT_TIMEOUT_SECONDS", "1")  # the fake hangs 1.5 s
     monkeypatch.setenv("PAYMENT_RETRY_BASE_SECONDS", "60")  # retries are due only when a test says so
+    monkeypatch.setenv("PAYMENT_CIRCUIT_THRESHOLD", "1000")  # the breaker has its own tests
     result = Provider(provider_url)
     result.http.post("/_reset").raise_for_status()
     yield result
@@ -215,7 +216,7 @@ def test_not_found_but_void_says_it_already_succeeded(fake, shop):
 
 def test_provider_down_ends_in_review_with_the_stock_still_reserved(fake, shop, monkeypatch):
     monkeypatch.setenv("PAYMENT_MAX_TRIES", "3")
-    order_id = shop.order("tok_503")
+    order_id = shop.order("tok_timeout_no_charge")
     fake.control(status="503", void="503")
     for _ in range(3):
         make_due()
@@ -228,8 +229,9 @@ def test_provider_down_ends_in_review_with_the_stock_still_reserved(fake, shop, 
 
 
 def test_the_time_limit_also_leads_to_review(fake, shop):
-    order_id = shop.order("tok_503")
+    order_id = shop.order("tok_timeout_no_charge")
     service.run_pending()
+    fake.control(status="processing")
     change_attempts(sent_at=func.now() - timedelta(hours=1), next_run_at=func.now())
     service.run_pending()
 
@@ -252,16 +254,30 @@ def test_one_503_then_success_keeps_the_order(fake, shop):
     assert (fake.charge_calls(), len(fake.charged()), stock(), releases()) == (2, 1, 8, 0)
 
 
-def test_503_until_the_limit_ends_in_review_with_stock_reserved(fake, shop, monkeypatch):
+def test_503_never_uses_up_tries_and_expires_into_void_not_review(fake, shop, monkeypatch):
     monkeypatch.setenv("PAYMENT_MAX_TRIES", "3")
     order_id = shop.order("tok_503")
-    for _ in range(3):
+    for _ in range(5):
         make_due()
         assert service.run_pending() == 1
+    assert (shop.status(order_id), attempt().status, attempt().tries, stock()) == ("payment_pending", "pending", 0, 8)
 
-    assert shop.status(order_id) == "payment_review"
-    assert (attempt().status, attempt().tries, fake.charge_calls()) == ("needs_review", 3, 3)
-    assert (fake.charged(), stock(), releases()) == ([], 8, 0)
+    change_attempts(created_at=func.now() - timedelta(hours=1), next_run_at=func.now())
+    service.run_pending()
+
+    assert shop.status(order_id) == "payment_failed"
+    assert (attempt().status, fake.charge_calls()) == ("voided", 5)
+    assert (fake.charged(), stock(), releases()) == ([], 10, 1)
+
+
+def test_an_expired_attempt_that_was_charged_after_all_becomes_paid(fake, shop):
+    order_id = shop.order("tok_charge_then_503")
+    service.run_pending()
+    change_attempts(created_at=func.now() - timedelta(hours=1), next_run_at=func.now())
+    service.run_pending()
+
+    assert shop.status(order_id) == "paid"
+    assert (len(fake.charged()), stock(), releases()) == (1, 8, 0)
 
 
 def test_charged_but_answered_503_is_not_charged_twice(fake, shop):
@@ -295,7 +311,7 @@ def test_the_time_limit_counts_from_the_first_send(fake, shop):
     make_due()
     service.run_pending()
 
-    assert attempt().sent_at == first_sent and attempt().tries == 2
+    assert attempt().sent_at == first_sent and fake.charge_calls() == 2
 
 
 # ---------------------------------------------------------------- crashes, leases, concurrency
@@ -424,7 +440,7 @@ def test_admin_resolves_a_real_charge_as_paid_only(fake, shop, monkeypatch):
 
 
 def test_admin_fails_an_uncharged_order_only_after_void(fake, shop, monkeypatch):
-    order_id = to_review(fake, shop, monkeypatch, "tok_503")
+    order_id = to_review(fake, shop, monkeypatch, "tok_timeout_no_charge")
 
     assert shop.resolve(order_id, "paid").status_code == 409  # no successful charge
     fake.control(void="503")
@@ -436,7 +452,7 @@ def test_admin_fails_an_uncharged_order_only_after_void(fake, shop, monkeypatch)
 
 
 def test_orders_are_private_and_only_admins_resolve(fake, shop, client, register, monkeypatch):
-    order_id = to_review(fake, shop, monkeypatch, "tok_503")
+    order_id = to_review(fake, shop, monkeypatch, "tok_timeout_no_charge")
     quds = register("Quds", "admin@quds.example.com")
 
     assert client.get(f"/orders/{order_id}", headers=quds).status_code == 404

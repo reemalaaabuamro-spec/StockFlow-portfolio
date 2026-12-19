@@ -47,3 +47,17 @@ class PaymentAttempt(Base):
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PaymentCircuit(Base):
+    """Health of the payment provider, shared by the API and every worker. A single row (id 1).
+
+    closed: opened_at is NULL.  open: opened_at is set; nobody calls until open_until, then ONE probe.
+    """
+
+    __tablename__ = "payment_circuit"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    failures: Mapped[int] = mapped_column(default=0)  # consecutive calls with no usable answer
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    open_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

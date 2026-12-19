@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import uuid
 from typing import Literal
 
@@ -20,7 +21,7 @@ from app.inventory import service as inventory
 from app.inventory.models import Warehouse
 from app.orders.models import IdempotencyKey, Order, OrderItem
 from app.payments import service as payments
-from app.payments import provider
+from app.payments import circuit, provider
 from app.payments.models import PaymentAttempt
 
 router = APIRouter(prefix="/orders", tags=["orders"])
@@ -109,6 +110,13 @@ def create_order(
     replay = claim_key(db, org_id, idempotency_key, request_hash(data))
     if replay is not None:
         return JSONResponse(replay, status_code=201, headers={"Idempotent-Replayed": "true"})
+    # After the replay check: an order that already exists is still answered during an outage.
+    if wait := circuit.seconds_left(db):
+        db.rollback()  # reserve nothing, and do not burn the key
+        raise HTTPException(
+            503, "Payments are temporarily unavailable, try again shortly",
+            headers={"Retry-After": str(math.ceil(wait))},
+        )
     warehouse = db.scalar(
         select(Warehouse.id).where(Warehouse.id == data.warehouse_id, Warehouse.organization_id == org_id)
     )
