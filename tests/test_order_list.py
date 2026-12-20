@@ -7,6 +7,7 @@ import sys
 import time
 from datetime import datetime
 
+import pytest
 from alembic import command
 from alembic.config import Config
 from helpers import setup_shop, with_key
@@ -242,18 +243,27 @@ def test_the_index_gives_both_pages_sorted_and_jumps_to_the_cursor(client, regis
                 db.exec_driver_sql(f"SET LOCAL {setting} = off")
             return "\n".join(db.exec_driver_sql("EXPLAIN " + seen[-1][0], seen[-1][1]).scalars())
 
+    for status in ("payment_conflict", "payment_review", "shipping_review"):
+        plan = plan_of(status=status)
+        assert "ix_orders_org_status_rare" in plan and "Sort" not in plan, plan
+    assert "ix_orders_org_status_rare" not in plan_of(status="paid")  # common statuses are not in it
+
     for plan in (plan_of(), plan_of(cursor=cursor)):
         assert "ix_orders_org_created_id" in plan and "Sort" not in plan, plan
     [condition] = [line for line in plan_of(cursor=cursor).splitlines() if "Index Cond" in line]
     assert "ROW(created_at, id) <" in condition, condition  # a place to start from, not a filter
 
 
-def test_building_the_index_does_not_stop_writes(client, register):
+@pytest.mark.parametrize(
+    "before, index",
+    [("0010", "ix_orders_org_created_id"), ("0011", "ix_orders_org_status_rare")],
+)
+def test_building_an_index_does_not_stop_writes(client, register, before, index):
     """An open order transaction makes the index build wait. A plain CREATE INDEX would then
     queue every later write behind itself; CONCURRENTLY lets them through."""
     headers, warehouse, (first, _) = admin_shop(client, register)
     order_id, another_id = (place(client, headers, warehouse, {first: 1}) for _ in range(2))
-    command.downgrade(Config("alembic.ini"), "0010")
+    command.downgrade(Config("alembic.ini"), before)
     write = text("UPDATE orders SET item_count = item_count WHERE id = :id")
     building = text(
         "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
@@ -283,5 +293,5 @@ def test_building_the_index_does_not_stop_writes(client, register):
                 migration.wait(timeout=30)
 
     with engine.connect() as db:
-        valid = text("SELECT indisvalid FROM pg_index WHERE indexrelid = 'ix_orders_org_created_id'::regclass")
-        assert db.execute(valid).scalar() is True
+        valid = text("SELECT indisvalid FROM pg_index WHERE indexrelid = CAST(:name AS regclass)")
+        assert db.execute(valid, {"name": index}).scalar() is True

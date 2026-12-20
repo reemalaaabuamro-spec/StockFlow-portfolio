@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -23,6 +24,11 @@ class Order(Base):
         UniqueConstraint("organization_id", "id", name="uq_orders_org_id"),
         # GET /orders: one company's orders, already in the order the list returns them.
         Index("ix_orders_org_created_id", "organization_id", "created_at", "id"),
+        # Status filter, only the rare ones that wait for a person (ADR 0011).
+        Index(
+            "ix_orders_org_status_rare", "organization_id", "status", "created_at", "id",
+            postgresql_where=text("status IN ('payment_conflict', 'payment_review', 'shipping_review')"),
+        ),
         CheckConstraint(
             "status IN ('payment_pending', 'paid', 'payment_failed', 'payment_review', 'payment_conflict', "
             "'shipping_pending', 'shipped', 'shipping_review')",
