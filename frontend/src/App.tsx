@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Route, Routes } from "react-router";
+import { Navigate, Route, Routes } from "react-router";
 import { Header } from "./Header";
+import { InventoryPage } from "./InventoryPage";
 import { LoginPage } from "./LoginPage";
 import { useSession } from "./session";
 
@@ -18,7 +19,8 @@ export function App() {
       {session && (
         <main>
           <Routes>
-            <Route path="/" element={<p>Signed in. The screens come next.</p>} />
+            <Route path="/" element={<Navigate to="/inventory" replace />} />
+            <Route path="/inventory" element={<InventoryPage />} />
             <Route path="*" element={<p>Page not found.</p>} />
           </Routes>
         </main>

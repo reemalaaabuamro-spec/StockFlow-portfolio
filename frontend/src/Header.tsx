@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { NavLink } from "react-router";
 import { DEMO_COMPANIES, DEMO_PASSWORD, demoEmail, showDemoAccounts } from "./demoAccounts";
 import { useSession } from "./session";
 
@@ -21,6 +22,9 @@ export function Header() {
   return (
     <header>
       <strong>StockFlow</strong>
+      <nav>
+        <NavLink to="/inventory">Stock</NavLink>
+      </nav>
       <span className="who">
         {session ? `${session.me.organization.name} · ${session.me.role} · ${session.me.email}` : "Switching…"}
       </span>

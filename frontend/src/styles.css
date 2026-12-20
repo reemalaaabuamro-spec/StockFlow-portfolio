@@ -12,3 +12,9 @@ button:disabled { cursor: wait; opacity: 0.6; }
 .error { color: #b3261e; }
 header .error { color: #ffb4ab; }
 .notice { color: #7a5200; }
+header nav a { color: #c9d4ea; margin-right: 0.75rem; }
+header nav a.active { color: white; font-weight: 600; }
+table { border-collapse: collapse; width: 100%; background: white; }
+th, td { border: 1px solid #dde1e8; padding: 0.4rem 0.6rem; text-align: left; }
+.number { text-align: right; font-variant-numeric: tabular-nums; }
+.narrow-field { max-width: 20rem; }
