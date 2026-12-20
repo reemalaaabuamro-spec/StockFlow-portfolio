@@ -1,0 +1,6 @@
+# Files that run inside Linux containers keep Linux line endings on Windows too.
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf

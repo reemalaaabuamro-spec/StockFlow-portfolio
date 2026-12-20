@@ -1,0 +1,124 @@
+# docker compose up  -> database, migrations, demo data, API, workers, fake providers.
+# Optional overrides (for a real installation): STOCKFLOW_SECRET_KEY, STOCKFLOW_WEBHOOK_SECRET,
+# STOCKFLOW_DATABASE_URL, SEED_DEMO=false. Without them the secrets are generated on first start.
+name: stockflow
+
+x-app: &app
+  image: stockflow:local
+  pull_policy: never
+  volumes:
+    - secrets:/secrets:ro
+    - imports:/data/imports
+  environment: &env
+    DB_HOST: db
+    SECRET_KEY: ${STOCKFLOW_SECRET_KEY:-}
+    PAYMENT_WEBHOOK_SECRET: ${STOCKFLOW_WEBHOOK_SECRET:-}
+    DATABASE_URL: ${STOCKFLOW_DATABASE_URL:-}
+    PAYMENT_PROVIDER_URL: http://fake-provider:8100
+    SHIPPING_PROVIDER_URL: http://fake-provider:8100
+    IMPORT_DIR: /data/imports
+
+x-worker: &worker
+  <<: *app
+  restart: unless-stopped
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+    fake-provider: {condition: service_healthy}
+
+services:
+  secrets:  # one-shot; also the only service that builds the image
+    image: stockflow:local
+    build: .
+    command: ["init"]
+    volumes:
+      - secrets:/secrets
+
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: stockflow
+      POSTGRES_DB: stockflow
+      POSTGRES_PASSWORD_FILE: /secrets/db_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - secrets:/secrets:ro
+    depends_on:
+      secrets: {condition: service_completed_successfully}
+    healthcheck:  # over TCP: the temporary server of the first start does not listen there
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "stockflow", "-d", "stockflow"]
+      interval: 2s
+      retries: 60
+
+  migrate:
+    <<: *app
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    depends_on:
+      db: {condition: service_healthy}
+
+  seed:
+    <<: *app
+    command: ["python", "-m", "scripts.demo_seed"]
+    environment:
+      <<: *env
+      SEED_DEMO: ${SEED_DEMO:-true}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  fake-provider:
+    <<: *app
+    restart: unless-stopped
+    command: ["python", "-m", "app.payments.fake_provider"]
+    environment:
+      <<: *env
+      FAKE_PROVIDER_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:8100:8100"  # this computer only: its control endpoints have no login
+    depends_on:
+      secrets: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8100), 2)"]
+      interval: 2s
+      retries: 30
+
+  api:
+    <<: *app
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${STOCKFLOW_PORT:-8000}:8000"
+    depends_on:
+      seed: {condition: service_completed_successfully}
+      fake-provider: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
+      interval: 3s
+      retries: 30
+
+  import-worker:
+    <<: *worker
+    command: ["python", "-m", "app.imports.worker"]
+
+  payment-worker:
+    <<: *worker
+    command: ["python", "-m", "app.payments.worker"]
+
+  shipping-worker:
+    <<: *worker
+    command: ["python", "-m", "app.shipping.worker"]
+
+  tests:  # docker compose run --rm tests   (uses its own database, stockflow_test)
+    image: stockflow:local
+    pull_policy: never
+    profiles: ["test"]
+    command: ["python", "-m", "scripts.run_tests"]
+    environment:
+      DB_HOST: db
+    volumes:
+      - secrets:/secrets:ro
+    depends_on:
+      db: {condition: service_healthy}
+
+volumes:
+  pgdata:
+  secrets:
+  imports:

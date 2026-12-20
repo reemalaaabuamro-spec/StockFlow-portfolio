@@ -1,0 +1,10 @@
+# .env holds this machine's secrets: it must never end up inside an image.
+.env
+.env.*
+.git
+.venv
+data
+docs
+**/__pycache__
+.pytest_cache
+*.pdf

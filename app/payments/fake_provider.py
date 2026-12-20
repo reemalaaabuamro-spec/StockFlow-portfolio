@@ -195,4 +195,5 @@ if __name__ == "__main__":
 
     load_dotenv()  # for PAYMENT_WEBHOOK_SECRET
 
-    uvicorn.run(create_app(), host="127.0.0.1", port=8100)
+    # 0.0.0.0 only inside a container, where compose decides who can reach it.
+    uvicorn.run(create_app(), host=os.environ.get("FAKE_PROVIDER_HOST", "127.0.0.1"), port=8100)

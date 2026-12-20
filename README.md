@@ -2,7 +2,43 @@
 
 Stock and orders for many companies in one system (learning project). Design: [docs/design.md](docs/design.md).
 
-## Start it every day (after the first setup)
+## Run with Docker (one command)
+
+Needs only Docker.
+
+```
+docker compose up
+```
+
+Then open http://127.0.0.1:8000/docs. Log in with `POST /auth/login`, press **Authorize** with the token.
+
+| company | users (password `demo-pass-123`) |
+|---|---|
+| Noor | `admin@`, `manager@`, `employee@noor.example.com` |
+| Quds | `admin@`, `manager@`, `employee@quds.example.com` |
+
+For an order as Noor use `warehouse_id` 1, a product id from `GET /products` and `payment_token` `tok_ok`;
+`GET /orders/{id}` goes from `payment_pending` to `shipped`.
+
+| | command |
+|---|---|
+| start in the background | `docker compose up --detach --wait` |
+| end-to-end check | `python scripts/smoke.py` (needs `httpx`) |
+| tests (own database) | `docker compose run --rm tests` |
+| logs | `docker compose logs -f api payment-worker` |
+| stop, keep the data | `docker compose down` |
+| reset everything, data and secrets | `docker compose down --volumes` |
+
+The secrets are generated on the first start and kept in a volume. For a real installation set
+`STOCKFLOW_SECRET_KEY`, `STOCKFLOW_WEBHOOK_SECRET`, `STOCKFLOW_DATABASE_URL` and `SEED_DEMO=false`
+(the demo password is public). If port 8000 is taken set `STOCKFLOW_PORT`.
+
+The benchmarks are not part of this: see `scripts/bench_*.py`, which run on the computer itself.
+
+**Little memory (Windows):** limit Docker's virtual machine in `%USERPROFILE%\.wslconfig`
+(`[wsl2]`, `memory=3GB`), and stop the local PostgreSQL while Docker runs.
+
+## Without Docker: start it every day (after the first setup)
 
 Works in cmd and in PowerShell. Open a terminal in the project folder (`StockFlow`).
 

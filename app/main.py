@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from app.auth.routes import router as auth_router
 from app.catalog.routes import router as catalog_router
 from app.guards import protect
+from app.health import router as health_router
 from app.imports.routes import router as imports_router
 from app.inventory.routes import router as inventory_router
 from app.orders.routes import router as orders_router
@@ -10,6 +11,7 @@ from app.payments.routes import router as payments_router
 
 app = FastAPI(title="StockFlow")
 protect(app)
+app.include_router(health_router)
 app.include_router(auth_router)
 app.include_router(catalog_router)
 app.include_router(inventory_router)
