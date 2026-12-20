@@ -4,6 +4,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -65,3 +67,12 @@ def test_demo_data_can_be_seeded_twice_and_used(client):
     for email in ("admin@noor.example.com", "manager@noor.example.com", "employee@quds.example.com"):
         login = client.post("/auth/login", json={"email": email, "password": "demo-pass-123"})
         assert login.status_code == 200, email
+
+
+def test_the_published_openapi_file_matches_the_api():
+    """Fix a failure with: python -m scripts.export_openapi"""
+    from scripts.export_openapi import TARGET, document
+
+    if not TARGET.exists():  # the container image holds no docs folder
+        pytest.skip("docs are not here")
+    assert TARGET.read_text(encoding="utf-8") == document()

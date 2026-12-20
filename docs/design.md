@@ -1,6 +1,6 @@
 # StockFlow — Phase 1 design
 
-Status: **proposed, not yet reviewed**.
+Status: the first proposal of Phase 1, kept as written. **It is not the current schema**: see the [README](../README.md).
 
 ## Acceptance criteria (Milestone 1)
 
