@@ -91,9 +91,12 @@ def seed(scale: float):
         done("companies")
 
         # Orders of all companies are mixed in time, as they would arrive in real life.
+        # r is drawn AFTER the shuffle. In one SELECT, ORDER BY random() is the same value as
+        # random() AS r, which would sort the orders, and so their statuses, by time.
         run(
-            "CREATE TEMP TABLE plan ON COMMIT DROP AS SELECT row_number() OVER ()::int AS id, org, r FROM"
-            " (SELECT org, random() AS r FROM tier, generate_series(1, orders) ORDER BY random()) AS mixed"
+            "CREATE TEMP TABLE plan ON COMMIT DROP AS"
+            " SELECT row_number() OVER ()::int AS id, org, random() AS r FROM"
+            " (SELECT org FROM tier, generate_series(1, orders) ORDER BY random() OFFSET 0) AS mixed"
         )
         run(
             "CREATE TEMP TABLE first_product ON COMMIT DROP AS"
@@ -127,6 +130,11 @@ def seed(scale: float):
             total=total,
         )
         done("orders")
+        # Every status must be spread over the whole period: the newest tenth looks like all of it.
+        newest_shipped = db.execute(text(
+            "SELECT avg((status = 'shipped')::int) FROM orders WHERE id > :total * 9 / 10"), {"total": total}
+        ).scalar()
+        assert abs(float(newest_shipped) - STATUSES[0][1]) < 0.05, f"statuses follow time: {newest_shipped}"
         run(
             "INSERT INTO order_items (order_id, product_id, organization_id, quantity, unit_price,"
             " product_sku, product_name)"
