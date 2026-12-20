@@ -75,7 +75,7 @@ test("a filter starts from the first page, without the old cursor", async () => 
 test("the cards show what needs a person, and one filters the list", async () => {
   const user = await openOrders();
   const card = await screen.findByRole("button", { name: /Payment review\s*3/ });
-  expect(screen.getByText("Open conflicts").parentElement?.textContent).toBe("Open conflicts2");
+  expect(screen.getByRole("button", { name: /Open conflicts\s*2/ })).toBeTruthy();
 
   await user.click(card);
 

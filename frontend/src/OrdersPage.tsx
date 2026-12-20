@@ -36,16 +36,17 @@ interface Summary {
   open_conflicts: number | null; // null: not an admin
 }
 
-/** What waits for a person. A card with a status filters the list. */
+/** What waits for a person. A status card filters the list; the conflicts card opens their screen. */
 function SummaryStrip({ data, choose }: { data: Summary | undefined; choose: (status: OrderStatus) => void }) {
-  const cards: { label: string; value: number | null | undefined; status?: OrderStatus }[] = [
-    { label: "Payment review", value: data?.payment_review, status: "payment_review" },
-    { label: "Shipping review", value: data?.shipping_review, status: "shipping_review" },
-    { label: "Open conflicts", value: data ? data.open_conflicts : undefined }, // no screen for them yet
+  const navigate = useNavigate();
+  const cards: { label: string; value: number | null | undefined; open: () => void }[] = [
+    { label: "Payment review", value: data?.payment_review, open: () => choose("payment_review") },
+    { label: "Shipping review", value: data?.shipping_review, open: () => choose("shipping_review") },
+    { label: "Open conflicts", value: data ? data.open_conflicts : undefined, open: () => navigate("/conflicts") },
   ];
   return (
     <section aria-label="Needs attention" className="mb-6 flex divide-x overflow-hidden rounded-xl border bg-card shadow-sm">
-      {cards.filter((card) => card.value !== null).map(({ label, value, status }) => {
+      {cards.filter((card) => card.value !== null).map(({ label, value, open }) => {
         const body = (
           <>
             <span className="text-sm font-semibold text-muted-foreground">{label}</span>
@@ -56,11 +57,11 @@ function SummaryStrip({ data, choose }: { data: Summary | undefined; choose: (st
             )}
           </>
         );
-        const style = "flex flex-1 flex-col items-start gap-1 px-6 py-4 text-left";
-        return status ? (
-          <button key={label} type="button" className={`${style} transition-colors hover:bg-muted`} onClick={() => choose(status)}>{body}</button>
-        ) : (
-          <div key={label} className={style}>{body}</div>
+        return (
+          <button key={label} type="button" onClick={open}
+            className="flex flex-1 flex-col items-start gap-1 px-6 py-4 text-left transition-colors hover:bg-muted">
+            {body}
+          </button>
         );
       })}
     </section>

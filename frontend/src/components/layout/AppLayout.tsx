@@ -1,4 +1,4 @@
-import { ClipboardList, LogOut, PlusCircle, Package, Warehouse } from "lucide-react";
+import { AlertTriangle, ClipboardList, LogOut, PlusCircle, Package, Warehouse, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 import { toast } from "sonner";
@@ -6,14 +6,16 @@ import { Button } from "@/components/ui/button";
 import { DEMO_COMPANIES, DEMO_PASSWORD, demoEmail, showDemoAccounts } from "@/demoAccounts";
 import { useSession } from "@/session";
 
-// A screen gets its link here when it exists.
-const LINKS = [
+// A screen gets its link here when it exists. `roles` only tidies the menu: the server checks every request.
+const LINKS: { to: string; label: string; icon: LucideIcon; roles?: string[] }[] = [
   { to: "/orders", label: "Orders", icon: ClipboardList },
   { to: "/orders/new", label: "New order", icon: PlusCircle },
   { to: "/inventory", label: "Stock", icon: Package },
+  { to: "/conflicts", label: "Conflicts", icon: AlertTriangle, roles: ["admin"] },
 ];
 
 export function AppLayout({ children }: { children: ReactNode }) {
+  const role = useSession().session?.me.role ?? "";
   return (
     <div className="flex min-h-screen">
       <aside className="sticky top-0 flex h-screen w-56 shrink-0 flex-col gap-1 bg-sidebar p-4 text-sidebar-foreground">
@@ -21,7 +23,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           <Warehouse className="size-6" /> StockFlow
         </p>
         <nav className="flex flex-col gap-1">
-          {LINKS.map(({ to, label, icon: Icon }) => (
+          {LINKS.filter((link) => !link.roles || link.roles.includes(role)).map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}

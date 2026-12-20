@@ -168,9 +168,12 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
 - No limit on login attempts and no rate limiting. More in [docs/security.md](docs/security.md).
 - A program that walks the list with the cursor can miss an order that was committed late
   ([ADR 0010](docs/adr/0010-order-list-pagination.md)).
+- **A refresh during an order with an unknown outcome can create a duplicate.** When no answer arrives, the
+  web page keeps the order's `Idempotency-Key` in memory and repeats it. Reloading or closing the page loses
+  the key; the browser warns first, but ordering the same thing again then makes a second order. Check the
+  order list before reordering.
 - No monitoring, request ids or alerts; no backup and restore practice; nothing is deployed; no HTTPS.
-- Not built: suppliers, product search, dashboards and a frontend, expiry of reservations, user
-  management, linting in CI.
+- Not built: suppliers, product search, a dashboard, expiry of reservations, user management, linting in CI.
 - Payments and shipping are simulated. All data is synthetic.
 
 ## Lessons
