@@ -8,3 +8,5 @@ docs
 **/__pycache__
 .pytest_cache
 *.pdf
+# the frontend has its own image
+frontend

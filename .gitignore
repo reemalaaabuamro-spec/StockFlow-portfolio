@@ -8,3 +8,7 @@ data/
 CLAUDE.md
 AGENTS.md
 StockFlow_Engineering_Project_Guide.pdf
+
+# Frontend
+frontend/node_modules/
+frontend/dist/

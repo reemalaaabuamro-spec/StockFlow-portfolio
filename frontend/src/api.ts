@@ -1,0 +1,59 @@
+const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
+
+/** status 0: no answer at all, so we do not know what the server did. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly retryAfter: string | null = null,
+  ) {
+    super(message);
+  }
+}
+
+export interface RequestOptions {
+  method?: string;
+  body?: unknown;
+  headers?: Record<string, string>;
+  token?: string;
+}
+
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { ...options.headers };
+  if (options.token) headers.Authorization = `Bearer ${options.token}`;
+  let body: BodyInit | undefined;
+  if (options.body instanceof FormData) body = options.body;
+  else if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(options.body);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(API_URL + path, { method: options.method ?? "GET", headers, body });
+  } catch {
+    throw new ApiError(0, "No answer from the server. Check your connection and try again.");
+  }
+  if (!response.ok) {
+    const answer = await response.json().catch(() => null);
+    throw new ApiError(response.status, errorMessage(response.status, answer?.detail), response.headers.get("Retry-After"));
+  }
+  return response.status === 204 ? (undefined as T) : response.json();
+}
+
+/** detail is a sentence, or for 422 a list of {loc, msg}. */
+export function errorMessage(status: number, detail: unknown): string {
+  const text = Array.isArray(detail)
+    ? detail.map((item) => `${item.loc?.slice(1).join(".")}: ${item.msg}`).join("; ")
+    : typeof detail === "string"
+      ? detail
+      : "";
+  const lead: Record<number, string> = {
+    403: "You are not allowed to do this.",
+    404: "Not found.",
+    409: "This conflicts with the current state.",
+    422: "Some values are not valid.",
+  };
+  if (lead[status]) return text ? `${lead[status]} ${text}` : lead[status];
+  return text || `The request failed (${status}).`;
+}
