@@ -31,3 +31,18 @@ them; far pages sorted on disk.
 - Far pages cost the same as the first ([measured](../perf/cursor-vs-offset.md)).
 - One more index to maintain on inserts ([measured](../perf/index-write-cost.md)).
 - The filter by a rare status is not helped by this index. Still open.
+
+## Known limit: a late commit can be skipped
+
+`created_at` is set when the transaction starts, the row becomes visible when it commits. If order A
+starts before order B but commits after a client has read past A's time, the following pages never
+show A. A new read from the first page does. Reproduced in `tests/test_order_list.py`
+(`test_known_limit_...`).
+
+- Accepted for a person browsing the list: refreshing shows the order.
+- Not acceptable for a program that copies all orders (accounting, export). No such consumer exists.
+  It needs its own design before one is added, for example:
+  - reading again a safety window behind the last position and skipping ids already seen. This holds
+    only if no order transaction can stay open longer than the window, which nothing enforces today;
+  - a feed of events numbered in commit order. An outbox alone does not give that: a sequence number
+    taken at insert time has the same problem.

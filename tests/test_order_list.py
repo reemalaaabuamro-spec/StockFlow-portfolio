@@ -119,6 +119,28 @@ def test_an_order_placed_between_two_pages_does_not_shift_them(client, register)
     assert ids(client, headers) == [newest, c, b, a]
 
 
+def test_known_limit_an_order_committed_late_can_be_skipped_by_a_walk(client, register):
+    """created_at is the START of the transaction, visibility comes at COMMIT. See ADR 0010.
+    This records what happens today; it is not what a sync or an export would want."""
+    headers, warehouse, (first, _) = admin_shop(client, register)
+    oldest, older = (place(client, headers, warehouse, {first: 1}) for _ in range(2))
+
+    with engine.connect() as slow:
+        late = slow.execute(text(
+            "INSERT INTO orders (organization_id, warehouse_id, status, created_by, total_amount, item_count)"
+            " SELECT organization_id, warehouse_id, status, created_by, total_amount, item_count"
+            " FROM orders WHERE id = :id RETURNING id"
+        ), {"id": older}).scalar_one()
+        newer = place(client, headers, warehouse, {first: 1})
+        start = page(client, headers, limit=2)
+        slow.commit()
+    rest = page(client, headers, limit=2, cursor=start["next_cursor"])
+
+    assert [row["id"] for row in start["items"]] == [newer, older]
+    assert [row["id"] for row in rest["items"]] == [oldest]  # the late order is in neither page
+    assert ids(client, headers) == [newer, late, older, oldest]  # a fresh read has it
+
+
 def test_a_cursor_works_only_with_the_filter_it_came_from(client, register):
     headers, warehouse, (first, _) = admin_shop(client, register)
     for _ in range(2):
