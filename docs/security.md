@@ -36,10 +36,10 @@ test failed every time.
 
 ## Not covered
 
-- No limit on login attempts, and no rate limit anywhere.
+- **Known limit:** no limit on login attempts, so passwords can be guessed at full speed. No rate limit anywhere.
 - Registration answers 409 for a known email, so it reveals which emails exist.
 - A token stays valid for its hour; there is no logout. Removing the membership does stop it.
 - PostgreSQL's own error text can quote a row's values (`DETAIL`); only known shapes get masked.
-- Isolation lives in the application's queries. The database does not enforce it (no row level security).
+- Isolation lives in the application's queries. The database does not enforce it: no row level security, by decision ([ADR 0012](adr/0012-tenant-isolation-in-the-application.md)).
 - Dependencies are not scanned for known vulnerabilities. No HTTPS: nothing is deployed yet.
 - The history scan knows this machine's secrets and a few patterns, not every possible secret.
