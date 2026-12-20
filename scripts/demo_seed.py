@@ -21,7 +21,12 @@ from app.inventory.models import Warehouse
 
 PASSWORD = "demo-pass-123"
 COMPANIES = {"noor": "Noor", "quds": "Quds"}
-PRODUCTS = [("A-100", "Laptop", "500.00"), ("B-200", "Mouse", "10.00"), ("C-300", "Screen", "150.00")]
+# Different names per company, so that isolation can be seen on screen. The same SKUs on purpose:
+# a SKU is unique within a company only.
+PRODUCTS = {
+    "noor": [("A-100", "Laptop", "500.00"), ("B-200", "Mouse", "10.00"), ("C-300", "Screen", "150.00")],
+    "quds": [("A-100", "Desk", "120.00"), ("B-200", "Chair", "60.00"), ("C-300", "Lamp", "25.00")],
+}
 
 
 def seed_company(db: Session, slug: str, name: str) -> bool:
@@ -39,7 +44,7 @@ def seed_company(db: Session, slug: str, name: str) -> bool:
     warehouse = Warehouse(organization_id=organization.id, name="Main")
     db.add(warehouse)
     db.flush()
-    for sku, product_name, price in PRODUCTS:
+    for sku, product_name, price in PRODUCTS[slug]:
         product = Product(organization_id=organization.id, sku=sku, name=product_name, price=Decimal(price))
         db.add(product)
         db.flush()
