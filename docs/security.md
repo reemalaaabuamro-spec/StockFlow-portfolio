@@ -38,7 +38,8 @@ test failed every time.
 ## Not covered
 
 - **Known limit:** no limit on login attempts, so passwords can be guessed at full speed. No rate limit anywhere.
-- Registration answers 409 for a known email, so it reveals which emails exist.
+- **Known limit:** registration answers 409 for a known email, so it reveals which emails exist. With no rate limit, a script can test a long list of addresses.
+- **Known limit:** one email belongs to one company. Registering an email that another company already uses is refused, and login enters the first company only.
 - A token stays valid for its hour; there is no logout. Removing the membership does stop it.
 - PostgreSQL's own error text can quote a row's values (`DETAIL`); only known shapes get masked.
 - Isolation lives in the application's queries. The database does not enforce it: no row level security, by decision ([ADR 0012](adr/0012-tenant-isolation-in-the-application.md)).

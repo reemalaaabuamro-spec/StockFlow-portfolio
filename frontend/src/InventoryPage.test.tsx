@@ -81,3 +81,22 @@ test("after switching, the other company's warehouse is not found and nothing of
   await user.selectOptions(screen.getByLabelText("Warehouse"), "Quds main");
   await screen.findByText("Quds chair");
 });
+
+test("the eye button shows and hides the password", async () => {
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <SessionProvider>
+        <MemoryRouter>
+          <App />
+        </MemoryRouter>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  const field = screen.getByLabelText("Password") as HTMLInputElement;
+  expect(field.type).toBe("password");
+  await user.click(screen.getByRole("button", { name: "Show password" }));
+  expect(field.type).toBe("text");
+  await user.click(screen.getByRole("button", { name: "Hide password" }));
+  expect(field.type).toBe("password");
+});
