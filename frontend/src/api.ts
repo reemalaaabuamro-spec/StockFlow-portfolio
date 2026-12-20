@@ -16,6 +16,7 @@ export interface RequestOptions {
   body?: unknown;
   headers?: Record<string, string>;
   token?: string;
+  blob?: boolean; // a file to save, not JSON
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -38,6 +39,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     const answer = await response.json().catch(() => null);
     throw new ApiError(response.status, errorMessage(response.status, answer?.detail), response.headers.get("Retry-After"));
   }
+  if (options.blob) return (await response.blob()) as T;
   return response.status === 204 ? (undefined as T) : response.json();
 }
 

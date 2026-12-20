@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { ConflictsPage } from "./ConflictsPage";
+import { ImportPage } from "./ImportPage";
 import { InventoryPage } from "./InventoryPage";
 import { LoginPage } from "./LoginPage";
 import { NewOrderPage } from "./NewOrderPage";
@@ -37,6 +38,7 @@ function Screens() {
             <Route path="/orders/:id" element={<OrderPage />} />
             <Route path="/inventory" element={<InventoryPage />} />
             <Route path="/conflicts" element={<ConflictsPage />} />
+            <Route path="/import" element={<ImportPage />} />
             <Route path="*" element={<p>Page not found.</p>} />
           </Routes>
         </main>
