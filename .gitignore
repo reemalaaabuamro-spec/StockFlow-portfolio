@@ -3,3 +3,8 @@
 __pycache__/
 .pytest_cache/
 data/
+
+# Local working notes, not part of the project
+CLAUDE.md
+AGENTS.md
+StockFlow_Engineering_Project_Guide.pdf

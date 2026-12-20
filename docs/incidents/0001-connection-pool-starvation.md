@@ -4,7 +4,7 @@
 |---|---|
 | Date found | 2026-12-18, while writing the order concurrency tests (Milestone 2) |
 | Where | the automated tests, on the development laptop. **Not production; no users were affected** |
-| Fixed in | commit `b0a32cb`, before the orders feature was ever merged |
+| Fixed in | commit `6e2e5ca`, before the orders feature was ever merged |
 | Report written | 2026-12-20, with a fresh reproduction |
 
 ## Symptoms

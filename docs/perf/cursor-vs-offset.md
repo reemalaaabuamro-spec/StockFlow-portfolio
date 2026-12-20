@@ -1,7 +1,7 @@
 # Offset pages against cursor pages, one user
 
 2026-12-20 12:41. Before the run: CPU 32 % busy, 0.9 GB RAM free. Same database, same index.
-offset = commit 6f186d3. Runs in the order shown, 50 requests per case after 5 warm-up.
+offset = commit 1c2c205. Runs in the order shown, 50 requests per case after 5 warm-up.
 Both versions returned the same orders for every case. Times in ms.
 
 | run | version | case | p50 | p95 |

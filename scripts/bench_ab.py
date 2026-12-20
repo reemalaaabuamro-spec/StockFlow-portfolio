@@ -19,7 +19,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy.engine import make_url
 
-OLD, OLD_SCHEMA = "c0b26a7", "0010"
+OLD, OLD_SCHEMA = "e89ef56", "0010"
 ORDER = ["before", "after", "after", "before", "before", "after"]
 STRESS = "--stress" in sys.argv[1:]
 if STRESS:

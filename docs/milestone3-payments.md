@@ -100,7 +100,7 @@ Each is an automated test against a fake provider that keeps its own ledger of c
 8. While a provider call hangs, another order for the same product still completes.
 9. Repeating `POST /orders` with the same `Idempotency-Key` creates no second attempt.
 10. Another company gets 404 on the order and cannot resolve it; an employee cannot resolve.
-11. **Demo (from the project guide):** the payment succeeds but the answer times out, and the worker
+11. **Demo:** the payment succeeds but the answer times out, and the worker
     process is killed in the middle. A second worker finishes: one charge, stock taken once, order `paid`.
 12. After a mixed run of faults: every `paid` order has exactly one successful charge, no other order has
     one, and stock equals the initial amount minus the items of orders that are not `payment_failed`.

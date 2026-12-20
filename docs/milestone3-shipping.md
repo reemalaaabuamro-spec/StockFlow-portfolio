@@ -69,7 +69,7 @@ Delivery is at-least-once; the receiver deduplicates.
 6. Open payment conflict: nothing is created.
 7. Shipping down: new orders are still accepted and paid.
 8. Admin retry is admin-only, tenant-scoped and audited.
-9. **Demo:** kill a worker mid-way, time out after a successful payment, redeliver the webhook. Exactly one
+9. **Demo:** stop workers in the middle of their work, lose the answer to a charge that succeeded, and send the same webhook again. Exactly one
    charge, one stock deduction, one shipment, one notification.
 
 ## Out of scope

@@ -1,8 +1,8 @@
 # StockFlow
 
-Multi-tenant inventory and order management: companies manage products, warehouses, stock and orders,
-import catalogs from CSV, and pay and ship orders through (simulated) providers. A learning and
-portfolio project whose point is staying correct under concurrency, failures and growth, and showing
+A backend that lets several companies, each seeing only its own data, run their catalog and warehouses,
+take orders, load product files, and pay and ship through simulated providers. A learning and portfolio
+project: the point is to stay correct when requests collide, processes die and data grows, and to show
 the evidence.
 
 **Stack:** Python, FastAPI, PostgreSQL, SQLAlchemy, Alembic, pytest, Locust, Docker Compose, GitHub
@@ -176,6 +176,37 @@ do not look like all the orders. Since then: compare the data with what you expe
 on it.
 
 **A hang is not always too little of something.** See the incident report.
+
+## How I used AI
+
+I built this with Claude Code as a mentor and pair programmer. Claude wrote most of the code, the tests
+and the measurement scripts. For the major parts it explained the problem first, I proposed a design,
+it challenged the design, and we implemented what we agreed on.
+
+Some decisions from that process:
+
+- **Soft delete for products**, so an old order keeps its product, with SKUs unique only among live
+  products ([ADR 0003](docs/adr/0003-product-soft-delete.md)).
+- **Cursor pagination** on `(created_at, id)`: the `id` settles orders with the same time. Questioned
+  about it, we found that a late commit can be skipped, and wrote that down with a test
+  ([ADR 0010](docs/adr/0010-order-list-pagination.md)).
+- **A partial index** for the rare statuses, chosen over a composite one after measuring both. I had
+  suspected that either would cost the HOT updates, and both did
+  ([ADR 0011](docs/adr/0011-status-filter-index.md)).
+- **A separate circuit breaker for shipping**, so that a shipping outage does not stop sales
+  ([ADR 0009](docs/adr/0009-shipping.md)).
+
+Mistakes we found, in code that had passed its tests or looked right:
+
+- An HTTP 503 to a status or lookup question used up a retry, so an outage alone could push an order to
+  manual review. It came out while I was reasoning about a failure scenario; a failing test was written
+  first, then the fix, in both shipping and payments.
+- The data generator Claude wrote sorted order statuses by time. An implausibly fast query gave it away
+  (see Lessons).
+
+How we checked: tests for failures and races, mutation checks (break a protection on purpose and a test
+must fail), and before/after measurements run alternately in one session. AI output was not trusted
+without one of these. The commits carry a `Co-Authored-By` line.
 
 ## Without Docker (development)
 

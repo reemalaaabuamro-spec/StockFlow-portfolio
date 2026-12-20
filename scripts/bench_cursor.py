@@ -22,7 +22,7 @@ from scripts.bench_single import (  # also points DATABASE_URL at the bench data
 import httpx
 import psutil
 
-OLD = "6f186d3"  # the last commit with offset pagination
+OLD = "1c2c205"  # the last commit with offset pagination
 ORDER = ["offset", "cursor", "cursor", "offset", "offset", "cursor"]
 REQUESTS, WARMUP = 50, 5
 

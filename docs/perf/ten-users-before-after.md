@@ -1,6 +1,6 @@
 # 10 users, before and after
 
-2026-12-20 13:15. before = commit c0b26a7, schema 0010; after = head. 120 s per run
+2026-12-20 13:15. before = commit e89ef56, schema 0010; after = head. 120 s per run
 after a warm-up, think time 1-5 s, one uvicorn process, everything on one 2-core laptop. Ms.
 
 ## System

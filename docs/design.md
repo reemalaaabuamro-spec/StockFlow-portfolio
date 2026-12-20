@@ -70,7 +70,7 @@ so the database itself rejects a row that mixes two organizations.
 - One order is fulfilled from one warehouse.
 - Login uses the user's first membership. Switching organization is not built yet.
 - Later milestones: import jobs and errors, reservations with expiry, payment attempts, audit logs, idempotency keys.
-- Redis and Celery from the guide's diagram are not added until a need is shown.
+- No Redis or Celery until something shows they are needed.
 
 ## Built so far
 

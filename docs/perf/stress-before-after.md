@@ -1,6 +1,6 @@
 # Stress (no think time), before and after
 
-2026-12-20 13:37. before = commit c0b26a7, schema 0010; after = head. 30 s per step
+2026-12-20 13:37. before = commit e89ef56, schema 0010; after = head. 30 s per step
 after a warm-up, one uvicorn process, the load generator and database on the same 2-core laptop. Ms.
 
 ## System
