@@ -45,6 +45,7 @@ POLICY = {
         STAFF, lambda w: {"json": {"product_id": w["product"], "quantity": 5}}, 404),
     ("POST", "/orders"): (EVERYONE, lambda w: {"json": ORDER(w), "headers": with_key({})}, 404),
     ("GET", "/orders"): (EVERYONE, lambda w: {}, "empty"),
+    ("GET", "/orders/summary"): (EVERYONE, lambda w: {}, 200),  # B counts B's own, see test_frontend_api
     ("GET", "/orders/{order_id}"): (EVERYONE, lambda w: {}, 404),
     ("POST", "/orders/{order_id}/resolve"): (ADMINS, lambda w: {"json": {"outcome": "failed"}}, 404),
     ("POST", "/orders/{order_id}/shipping/retry"): (ADMINS, lambda w: {"json": {"note": "again"}}, 404),

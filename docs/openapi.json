@@ -752,6 +752,31 @@
         }
       }
     },
+    "/orders/summary": {
+      "get": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Summary",
+        "description": "What needs a person. Other statuses are not counted: they have no index, so counting them\nwould read every order of the company.",
+        "operationId": "summary_orders_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/orders/{order_id}": {
       "get": {
         "tags": [

@@ -3,8 +3,14 @@
 import pytest
 from fastapi import FastAPI
 from helpers import setup_shop, with_key
+from sqlalchemy import func
+from sqlalchemy.orm import Session
 
+from app.db import engine
 from app.guards import allow_frontend
+from app.orders.models import Order
+from app.payments import service as payments
+from app.payments.models import PaymentAttempt, PaymentConflict
 
 ORIGIN = "http://127.0.0.1:5173"
 
@@ -44,6 +50,51 @@ def test_order_detail_has_total_and_time(client, register):
     detail = client.get(f"/orders/{order['id']}", headers=admin).json()
     assert detail["total_amount"] == "20.00"
     assert detail["created_at"]
+
+
+def test_summary_counts_only_what_needs_a_person_in_my_company(client, register):
+    noor = register("Noor", "admin@noor.example.com")
+    quds = register("Quds", "admin@quds.example.com")
+    warehouse, products = setup_shop(client, noor, {"A-1": 10})
+    body = {"warehouse_id": warehouse, "payment_token": "tok_ok",
+            "items": [{"product_id": products["A-1"], "quantity": 1}]}
+    ids = [client.post("/orders", json=body, headers=with_key(noor)).json()["id"] for _ in range(4)]
+    with Session(engine) as db:
+        for order_id, status in zip(ids, ("payment_review", "payment_review", "shipping_review", "shipped")):
+            db.get(Order, order_id).status = status
+        attempt = db.query(PaymentAttempt).filter_by(order_id=ids[0]).one()
+        conflict = dict(organization_id=attempt.organization_id, order_id=ids[0], attempt_id=attempt.id,
+                        claimed_outcome="succeeded", claimed_amount=1)
+        db.add(PaymentConflict(**conflict, reason="amount_mismatch"))
+        db.add(PaymentConflict(**conflict, reason="declined_after_success", closed_at=func.now()))
+        db.commit()
+
+    assert client.get("/orders/summary", headers=noor).json() == {
+        "payment_review": 2, "shipping_review": 1, "open_conflicts": 1}
+    assert client.get("/orders/summary", headers=quds).json() == {
+        "payment_review": 0, "shipping_review": 0, "open_conflicts": 0}
+
+
+def test_the_timeline_fills_as_the_order_moves(client, register):
+    admin = register("Noor", "admin@noor.example.com")
+    warehouse, products = setup_shop(client, admin, {"A-1": 5})
+    body = {"warehouse_id": warehouse, "payment_token": "tok_ok",
+            "items": [{"product_id": products["A-1"], "quantity": 1}]}
+    order = client.post("/orders", json=body, headers=with_key(admin)).json()["id"]
+    steps = ("payment_finished_at", "shipping_queued_at", "shipped_at")
+
+    new = client.get(f"/orders/{order}", headers=admin).json()
+    assert [new[s] for s in steps] == [None, None, None]
+
+    with Session(engine) as db:
+        attempt = db.query(PaymentAttempt).filter_by(order_id=order).one()
+        payments.finish(db, attempt, "succeeded")
+        db.commit()
+    paid = client.get(f"/orders/{order}", headers=admin).json()
+    assert paid["payment_finished_at"] and paid["shipping_queued_at"] and paid["shipped_at"] is None
+    # The same form as created_at, so the page can put them side by side.
+    assert paid["created_at"] <= paid["payment_finished_at"] <= paid["shipping_queued_at"]
+    assert "+" not in paid["shipping_queued_at"]
 
 
 def preflight(client, origin):

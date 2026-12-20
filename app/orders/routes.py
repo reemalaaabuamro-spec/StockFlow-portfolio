@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from psycopg.errors import LockNotAvailable
-from sqlalchemy import func, select, text, tuple_, update
+from sqlalchemy import DateTime, cast, func, literal, select, text, tuple_, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -24,7 +24,7 @@ from app.orders.cursor import Cursor, decode
 from app.orders.models import IdempotencyKey, Order, OrderItem
 from app.payments import service as payments
 from app.payments import circuit, provider
-from app.payments.models import PaymentAttempt
+from app.payments.models import PaymentAttempt, PaymentConflict
 from app.shipping.models import Shipment
 
 router = APIRouter(prefix="/orders", tags=["orders"])
@@ -193,6 +193,23 @@ def find_order(db: Session, organization_id: int, order_id: int) -> Order:
     return order
 
 
+def timeline(db: Session, order: Order) -> dict:
+    """When each step happened, None if it has not. Cast to the same plain time as created_at."""
+    payment = db.execute(
+        select(cast(PaymentAttempt.finished_at, DateTime))
+        .where(PaymentAttempt.order_id == order.id)
+    ).first()
+    shipment = db.execute(
+        select(cast(Shipment.queued_at, DateTime), cast(Shipment.finished_at, DateTime))
+        .where(Shipment.order_id == order.id)
+    ).first()
+    return {
+        "payment_finished_at": payment[0] if payment else None,  # paid, or failed: see status
+        "shipping_queued_at": shipment[0] if shipment else None,
+        "shipped_at": shipment[1] if shipment else None,
+    }
+
+
 def order_view(db: Session, order: Order) -> dict:
     items = db.scalars(select(OrderItem).where(OrderItem.order_id == order.id).order_by(OrderItem.product_id))
     return {
@@ -201,6 +218,7 @@ def order_view(db: Session, order: Order) -> dict:
         "status": order.status,
         "total_amount": str(order.total_amount),
         "created_at": order.created_at,
+        **timeline(db, order),
         "tracking_number": db.scalar(select(Shipment.tracking_number).where(Shipment.order_id == order.id)),
         "items": [
             {
@@ -248,6 +266,39 @@ def list_orders(
         next_cursor = Cursor(at=rows[-1].created_at, id=rows[-1].id, status=status).encode()
     items = [{**row._mapping, "total_amount": str(row.total_amount)} for row in rows]
     return {"items": items, "next_cursor": next_cursor}
+
+
+# The statuses that wait for a person. Both are in the partial index ix_orders_org_status_rare.
+REVIEW_STATUSES = ("payment_review", "shipping_review")
+
+
+@router.get("/summary")  # before /{order_id}, or "summary" would be read as an id
+def summary(
+    membership: Membership = Depends(current_membership),
+    db: Session = Depends(get_db),
+):
+    """What needs a person. Other statuses are not counted: they have no index, so counting them
+    would read every order of the company."""
+    organization_id = membership.organization_id
+    counts = dict(
+        db.execute(
+            select(Order.status, func.count())
+            .where(
+                Order.organization_id == organization_id,
+                # Written into the SQL, so the planner can match them to the partial index.
+                Order.status.in_([literal(s, literal_execute=True) for s in REVIEW_STATUSES]),
+            )
+            .group_by(Order.status)
+        ).all()
+    )
+    open_conflicts = None  # conflicts are for admins, like GET /payment-conflicts
+    if membership.role == "admin":
+        open_conflicts = db.scalar(
+            select(func.count())
+            .select_from(PaymentConflict)
+            .where(PaymentConflict.organization_id == organization_id, PaymentConflict.closed_at.is_(None))
+        )
+    return {**{status: counts.get(status, 0) for status in REVIEW_STATUSES}, "open_conflicts": open_conflicts}
 
 
 @router.get("/{order_id}")

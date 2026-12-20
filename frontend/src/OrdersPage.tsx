@@ -3,15 +3,15 @@ import { ClipboardList, RefreshCw } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/EmptyState";
-import { NativeSelect } from "@/components/NativeSelect";
 import { PageHeader } from "@/components/PageHeader";
 import { STATUSES, StatusBadge, type OrderStatus } from "@/components/StatusBadge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorMessage } from "./ErrorMessage";
-import { useApi, useScopedKey } from "./session";
+import { useApi, useApiQuery, useScopedKey } from "./session";
 
 const PAGE_SIZE = 20;
 
@@ -26,6 +26,43 @@ interface OrderRow {
 interface OrderPage {
   items: OrderRow[];
   next_cursor: string | null;
+}
+
+interface Summary {
+  payment_review: number;
+  shipping_review: number;
+  open_conflicts: number | null; // null: not an admin
+}
+
+/** What waits for a person. A card with a status filters the list. */
+function SummaryStrip({ data, choose }: { data: Summary | undefined; choose: (status: OrderStatus) => void }) {
+  const cards: { label: string; value: number | null | undefined; status?: OrderStatus }[] = [
+    { label: "Payment review", value: data?.payment_review, status: "payment_review" },
+    { label: "Shipping review", value: data?.shipping_review, status: "shipping_review" },
+    { label: "Open conflicts", value: data ? data.open_conflicts : undefined }, // no screen for them yet
+  ];
+  return (
+    <section aria-label="Needs attention" className="mb-6 flex divide-x overflow-hidden rounded-xl border bg-card shadow-sm">
+      {cards.filter((card) => card.value !== null).map(({ label, value, status }) => {
+        const body = (
+          <>
+            <span className="text-sm font-semibold text-muted-foreground">{label}</span>
+            {value === undefined ? (
+              <Skeleton className="h-9 w-12" />
+            ) : (
+              <span className={`text-3xl font-extrabold tabular-nums ${(value ?? 0) > 0 ? "text-destructive" : ""}`}>{value}</span>
+            )}
+          </>
+        );
+        const style = "flex flex-1 flex-col items-start gap-1 px-6 py-4 text-left";
+        return status ? (
+          <button key={label} type="button" className={`${style} transition-colors hover:bg-muted`} onClick={() => choose(status)}>{body}</button>
+        ) : (
+          <div key={label} className={style}>{body}</div>
+        );
+      })}
+    </section>
+  );
 }
 
 export function OrdersPage() {
@@ -48,6 +85,14 @@ export function OrdersPage() {
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
   const rows = orders.data?.pages.flatMap((page) => page.items);
+  const summary = useApiQuery<Summary>(["summary"], "/orders/summary");
+  const choose = (value: string | null) => setParams(value ? { status: value } : {});
+  const tabs: [string | null, string][] = [[null, "All"], ...Object.entries(STATUSES).map(([value, { label }]): [string, string] => [value, label])];
+
+  function refresh() {
+    void orders.refetch();
+    void summary.refetch();
+  }
 
   async function loadMore() {
     const result = await orders.fetchNextPage();
@@ -57,21 +102,27 @@ export function OrdersPage() {
   return (
     <>
       <PageHeader title="Orders" description="Newest first.">
-        <div className="flex items-end gap-2">
-          <label className="flex flex-col gap-1 text-sm font-semibold">
-            Status
-            <NativeSelect value={status ?? ""} onChange={(e) => setParams(e.target.value ? { status: e.target.value } : {})}>
-              <option value="">All statuses</option>
-              {Object.entries(STATUSES).map(([value, { label }]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </NativeSelect>
-          </label>
-          <Button variant="outline" size="lg" disabled={orders.isFetching} onClick={() => void orders.refetch()}>
-            <RefreshCw className={orders.isFetching ? "animate-spin" : ""} /> Refresh
-          </Button>
-        </div>
+        <Button variant="outline" size="lg" disabled={orders.isFetching} onClick={refresh}>
+          <RefreshCw className={orders.isFetching ? "animate-spin" : ""} /> Refresh
+        </Button>
       </PageHeader>
+      <ErrorMessage error={summary.error} />
+      {!summary.error && <SummaryStrip data={summary.data} choose={choose} />}
+      <div role="group" aria-label="Status" className="mb-4 flex flex-wrap gap-x-1 border-b">
+        {tabs.map(([value, label]) => (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={status === value}
+            onClick={() => choose(value)}
+            className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold transition-colors ${
+              status === value ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <ErrorMessage error={orders.error} />
       {(rows || orders.isPending) && (
         <Card className="gap-0 overflow-hidden py-0">
