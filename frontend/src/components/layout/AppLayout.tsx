@@ -1,4 +1,4 @@
-import { ClipboardList, LogOut, Package, Warehouse } from "lucide-react";
+import { ClipboardList, LogOut, PlusCircle, Package, Warehouse } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 import { toast } from "sonner";
@@ -9,6 +9,7 @@ import { useSession } from "@/session";
 // A screen gets its link here when it exists.
 const LINKS = [
   { to: "/orders", label: "Orders", icon: ClipboardList },
+  { to: "/orders/new", label: "New order", icon: PlusCircle },
   { to: "/inventory", label: "Stock", icon: Package },
 ];
 
@@ -24,6 +25,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <NavLink
               key={to}
               to={to}
+              end
               className={({ isActive }) =>
                 `flex items-center gap-3 rounded-lg px-3 py-2.5 font-medium transition-colors hover:bg-sidebar-active/70 hover:text-white ${isActive ? "bg-sidebar-active text-white" : ""}`
               }

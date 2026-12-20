@@ -1,9 +1,11 @@
 """What the frontend needs from the API: who am I, warehouses and stock, order totals, CORS."""
 
+from datetime import datetime, timezone
+
 import pytest
 from fastapi import FastAPI
 from helpers import setup_shop, with_key
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.db import engine
@@ -128,3 +130,16 @@ def test_the_page_can_read_refusals_and_the_retry_headers(client):
 def test_a_wildcard_origin_is_refused():
     with pytest.raises(RuntimeError):
         allow_frontend(FastAPI(), "*")
+
+
+def test_times_without_a_zone_are_utc(client, register):
+    with Session(engine) as db:
+        assert db.scalar(text("SHOW timezone")) == "UTC"
+    admin = register("Noor", "admin@noor.example.com")
+    warehouse, products = setup_shop(client, admin, {"A-1": 5})
+    body = {"warehouse_id": warehouse, "payment_token": "tok_ok",
+            "items": [{"product_id": products["A-1"], "quantity": 1}]}
+    order = client.post("/orders", json=body, headers=with_key(admin)).json()["id"]
+    created = datetime.fromisoformat(client.get(f"/orders/{order}", headers=admin).json()["created_at"])
+    utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
+    assert abs((utc_now - created).total_seconds()) < 60

@@ -115,13 +115,21 @@ export function useScopedKey() {
   return (...key: unknown[]) => [session?.me.organization.id, session?.me.email, ...key];
 }
 
-export function useApiQuery<T>(key: readonly unknown[], path: string, enabled = true) {
+interface QueryOptions<T> {
+  enabled?: boolean;
+  /** Polling: how long until the next request, decided from the last answer; false stops. */
+  refetchInterval?: (data: T | undefined) => number | false;
+}
+
+export function useApiQuery<T>(key: readonly unknown[], path: string, options: QueryOptions<T> = {}) {
   const { session } = useSession();
   const api = useApi();
   const scoped = useScopedKey();
-  return useQuery({
+  const { enabled = true, refetchInterval } = options;
+  return useQuery<T>({
     queryKey: scoped(...key),
     queryFn: () => api<T>(path),
     enabled: enabled && session !== null,
+    refetchInterval: refetchInterval && ((query) => refetchInterval(query.state.data)),
   });
 }

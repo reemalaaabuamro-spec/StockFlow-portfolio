@@ -9,7 +9,11 @@ from app import logsafe  # noqa: F401  (masks secrets in the logs of every proce
 load_dotenv()
 
 # hide_parameters: a failed statement must not print password hashes or tokens with the error.
-engine = create_engine(os.environ["DATABASE_URL"], hide_parameters=True)
+# timezone: times without a zone (created_at and friends) are then UTC on every installation,
+# whatever the database server's own setting. The frontend relies on this.
+engine = create_engine(
+    os.environ["DATABASE_URL"], hide_parameters=True, connect_args={"options": "-c timezone=UTC"}
+)
 
 
 class Base(DeclarativeBase):

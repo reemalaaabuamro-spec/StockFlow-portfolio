@@ -56,5 +56,6 @@
   html { font-size: 17px; }
   body { @apply bg-background text-foreground font-sans antialiased; }
   * { @apply border-border; }
+  table { font-variant-numeric: tabular-nums; } /* digits of equal width, so columns line up */
   button:not(:disabled), select:not(:disabled) { cursor: pointer; }
 }

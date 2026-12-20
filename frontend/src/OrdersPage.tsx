@@ -1,14 +1,16 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ClipboardList, RefreshCw } from "lucide-react";
-import { useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { STATUSES, StatusBadge, type OrderStatus } from "@/components/StatusBadge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableSkeleton } from "@/components/TableSkeleton";
+import { Time } from "@/components/Time";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorMessage } from "./ErrorMessage";
 import { useApi, useApiQuery, useScopedKey } from "./session";
@@ -67,6 +69,7 @@ function SummaryStrip({ data, choose }: { data: Summary | undefined; choose: (st
 
 export function OrdersPage() {
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const asked = params.get("status");
   const status = asked && Object.hasOwn(STATUSES, asked) ? (asked as OrderStatus) : null;
   const api = useApi();
@@ -102,9 +105,19 @@ export function OrdersPage() {
   return (
     <>
       <PageHeader title="Orders" description="Newest first.">
-        <Button variant="outline" size="lg" disabled={orders.isFetching} onClick={refresh}>
-          <RefreshCw className={orders.isFetching ? "animate-spin" : ""} /> Refresh
-        </Button>
+        <div className="flex gap-2">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              navigate(`/orders/${new FormData(event.currentTarget).get("order")}`);
+            }}
+          >
+            <Input name="order" type="number" min={1} required aria-label="Open order number" placeholder="Open order #" className="h-10 w-40 bg-card" />
+          </form>
+          <Button variant="outline" size="lg" disabled={orders.isFetching} onClick={refresh}>
+            <RefreshCw className={orders.isFetching ? "animate-spin" : ""} /> Refresh
+          </Button>
+        </div>
       </PageHeader>
       <ErrorMessage error={summary.error} />
       {!summary.error && <SummaryStrip data={summary.data} choose={choose} />}
@@ -142,19 +155,20 @@ export function OrdersPage() {
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Items</TableHead>
                   <TableHead className="text-right">Total</TableHead>
-                  <TableHead className="px-5 text-right">Created (server time)</TableHead>
+                  <TableHead className="px-5 text-right">Created</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((order) => (
                   <TableRow key={order.id}>
-                    <TableCell className="px-5 py-3.5 font-bold">#{order.id}</TableCell>
+                    <TableCell className="px-5 py-3.5 font-bold">
+                      <Link to={`/orders/${order.id}`} className="text-primary hover:underline">#{order.id}</Link>
+                    </TableCell>
                     <TableCell><StatusBadge status={order.status} /></TableCell>
                     <TableCell className="text-right tabular-nums">{order.item_count}</TableCell>
                     <TableCell className="text-right font-semibold tabular-nums">{order.total_amount}</TableCell>
-                    {/* The API sends no time zone, so the text is shown as it is, not converted. */}
-                    <TableCell className="px-5 text-right text-muted-foreground tabular-nums">
-                      {order.created_at.slice(0, 16).replace("T", " ")}
+                    <TableCell className="px-5 text-right text-muted-foreground">
+                      <Time value={order.created_at} />
                     </TableCell>
                   </TableRow>
                 ))}

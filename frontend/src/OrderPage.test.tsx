@@ -1,0 +1,69 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { App } from "./App";
+import { steps, type Timeline } from "./OrderStepper";
+import { createQueryClient } from "./queryClient";
+import { SessionProvider } from "./session";
+
+const json = (body: unknown) => new Response(JSON.stringify(body));
+const at = "2026-12-20T10:00:00";
+const order = (status: Timeline["status"], paid = false): Timeline => ({
+  status,
+  created_at: at,
+  payment_finished_at: paid ? at : null,
+  shipping_queued_at: paid ? at : null,
+  shipped_at: status === "shipped" ? at : null,
+});
+
+let answers: Timeline[];
+let asked: number;
+
+beforeEach(() => {
+  asked = 0;
+  vi.stubGlobal("fetch", async (url: string) => {
+    const { pathname } = new URL(url);
+    if (pathname === "/auth/login") return json({ access_token: "t" });
+    if (pathname === "/me") return json({ email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
+    asked += 1;
+    return json({ ...answers[Math.min(asked, answers.length) - 1], id: 7, items: [], total_amount: "1.00", tracking_number: null });
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+test("polls while the order moves and stops when it has arrived", async () => {
+  answers = [order("payment_pending"), order("shipping_pending", true), order("shipped", true)];
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <SessionProvider>
+        <MemoryRouter initialEntries={["/orders/7"]}>
+          <App />
+        </MemoryRouter>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: "noor admin" }));
+
+  await vi.waitFor(() => expect(asked).toBe(3), { timeout: 4000 });
+  await screen.findByText("Order details.");
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  expect(asked).toBe(3);
+}, 10000);
+
+test("each status marks the right step", () => {
+  const states = (o: Timeline) => steps(o).map((s) => s.state);
+  expect(states(order("payment_pending"))).toEqual(["done", "current", "waiting", "waiting"]);
+  expect(states(order("shipping_pending", true))).toEqual(["done", "done", "current", "waiting"]);
+  expect(states(order("shipped", true))).toEqual(["done", "done", "done", "done"]);
+  expect(states(order("payment_failed"))).toEqual(["done", "failed", "waiting", "waiting"]);
+  expect(states(order("payment_review"))).toEqual(["done", "attention", "waiting", "waiting"]);
+  expect(states(order("shipping_review", true))).toEqual(["done", "done", "attention", "waiting"]);
+  expect(states(order("payment_conflict", true))).toEqual(["done", "done", "attention", "waiting"]);
+});

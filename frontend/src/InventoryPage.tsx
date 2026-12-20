@@ -39,7 +39,7 @@ export function InventoryPage() {
   const stock = useApiQuery<StockRow[]>(
     ["stock", selected, page],
     `/warehouses/${selected}/stock?limit=${PAGE_SIZE + 1}&offset=${(page - 1) * PAGE_SIZE}`,
-    selected !== null,
+    { enabled: selected !== null },
   );
 
   const show = (warehouse: number, page: number) => setParams({ warehouse: String(warehouse), page: String(page) });
