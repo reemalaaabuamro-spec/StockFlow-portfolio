@@ -1,4 +1,4 @@
-# docker compose up  -> database, migrations, demo data, API, workers, fake providers.
+# docker compose up  -> database, migrations, demo data, API, workers, fake providers, web page.
 # Optional overrides (for a real installation): STOCKFLOW_SECRET_KEY, STOCKFLOW_WEBHOOK_SECRET,
 # STOCKFLOW_DATABASE_URL, SEED_DEMO=false. Without them the secrets are generated on first start.
 name: stockflow
@@ -17,7 +17,7 @@ x-app: &app
     PAYMENT_PROVIDER_URL: http://fake-provider:8100
     SHIPPING_PROVIDER_URL: http://fake-provider:8100
     IMPORT_DIR: /data/imports
-    FRONTEND_ORIGIN: ${STOCKFLOW_FRONTEND_ORIGIN:-http://127.0.0.1:5173}
+    FRONTEND_ORIGIN: ${STOCKFLOW_FRONTEND_ORIGIN:-http://127.0.0.1:${STOCKFLOW_WEB_PORT:-5173}}
 
 x-worker: &worker
   <<: *app
@@ -92,6 +92,23 @@ services:
       fake-provider: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
+      interval: 3s
+      retries: 30
+
+  web:  # http://127.0.0.1:5173  (use 127.0.0.1, not localhost: the API allows exactly that origin)
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://127.0.0.1:${STOCKFLOW_PORT:-8000}
+        # The Noor/Quds switch uses the seeded accounts, so it follows the demo data.
+        VITE_DEMO_ACCOUNTS: ${SEED_DEMO:-true}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${STOCKFLOW_WEB_PORT:-5173}:8080"
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 3s
       retries: 30
 

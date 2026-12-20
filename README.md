@@ -67,22 +67,25 @@ Also: `import_seen_skus` (duplicates within one import), `webhook_events` (repla
 
 ## Try it locally
 
-The API needs only Docker:
+Needs only Docker.
 
 ```
 docker compose up
 ```
 
-The web interface needs Node 24, and for now runs beside it:
+Open the web page at **http://127.0.0.1:5173** (not `localhost`: the API allows exactly this origin) and sign
+in with one of the demo accounts in the table below. With the demo data, the top bar can switch between the
+two companies, to show that each sees only its own data.
+
+To work on the web page with live reload (Node 24):
 
 ```
+docker compose stop web
 cd frontend
 npm ci
-npm run dev        # http://127.0.0.1:5173
+npm run dev        # the same address
+npm test
 ```
-
-Sign in with one of the demo accounts in the table below. In this development mode the top bar can switch
-between the two companies, to show that each sees only its own data.
 
 Open http://127.0.0.1:8000/docs, call `POST /auth/login`, press **Authorize** with the token.
 The API description is also in [docs/openapi.json](docs/openapi.json).
@@ -172,6 +175,8 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
   web page keeps the order's `Idempotency-Key` in memory and repeats it. Reloading or closing the page loses
   the key; the browser warns first, but ordering the same thing again then makes a second order. Check the
   order list before reordering.
+- The web page cannot list past CSV imports, because the API has no such endpoint. An import is reachable
+  only by its address (`/import?job=3`).
 - No monitoring, request ids or alerts; no backup and restore practice; nothing is deployed; no HTTPS.
 - Not built: suppliers, product search, a dashboard, expiry of reservations, user management, linting in CI.
 - Payments and shipping are simulated. All data is synthetic.

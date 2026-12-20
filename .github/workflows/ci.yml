@@ -29,6 +29,22 @@ jobs:
       - run: echo "SECRET_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" >> "$GITHUB_ENV"
       - run: python -m pytest -q
 
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build  # includes the type check
+
   compose:
     runs-on: ubuntu-latest
     steps:
@@ -39,6 +55,16 @@ jobs:
       - run: pip install httpx==0.29.0
       - run: docker compose up --detach --wait
       - run: python scripts/smoke.py
+      - name: The web page is served, on any of its addresses, and the API accepts its origin only
+        run: |
+          curl --fail --silent http://127.0.0.1:5173/ | grep -q '<div id="root">'
+          curl --fail --silent http://127.0.0.1:5173/orders/7 | grep -q '<div id="root">'
+          preflight() {
+            curl --silent --include --request OPTIONS http://127.0.0.1:8000/orders \
+              --header "Origin: $1" --header "Access-Control-Request-Method: POST"
+          }
+          preflight http://127.0.0.1:5173 | grep -qi '^access-control-allow-origin: http://127.0.0.1:5173'
+          ! preflight http://evil.example.com | grep -qi '^access-control-allow-origin'
       - name: A second start keeps the secrets and the data
         run: docker compose down && docker compose up --detach --wait && python scripts/smoke.py
       - name: The documented test command works
