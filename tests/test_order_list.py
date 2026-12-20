@@ -1,5 +1,9 @@
 """GET /orders: newest first, one row per order, only the caller's company."""
 
+import os
+import subprocess
+import sys
+import time
 from datetime import datetime
 
 from alembic import command
@@ -130,3 +134,42 @@ def test_the_index_returns_the_list_already_sorted(client, register):
         )).scalars())
 
     assert "Index" in plan and "ix_orders_org_created_id" in plan and "Sort" not in plan, plan
+
+
+def test_building_the_index_does_not_stop_writes(client, register):
+    """An open order transaction makes the index build wait. A plain CREATE INDEX would then
+    queue every later write behind itself; CONCURRENTLY lets them through."""
+    headers, warehouse, (first, _) = admin_shop(client, register)
+    order_id, another_id = (place(client, headers, warehouse, {first: 1}) for _ in range(2))
+    command.downgrade(Config("alembic.ini"), "0010")
+    write = text("UPDATE orders SET item_count = item_count WHERE id = :id")
+    building = text(
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+        " AND query ILIKE 'CREATE INDEX%' AND wait_event_type = 'Lock'"
+    )
+
+    with engine.connect() as open_order:
+        open_order.execute(write, {"id": order_id})
+        migration = subprocess.Popen([sys.executable, "-m", "alembic", "upgrade", "head"], env=os.environ.copy())
+        try:
+            deadline = time.monotonic() + 30
+            while True:
+                with engine.connect() as watcher:
+                    if watcher.execute(building).scalar():
+                        break
+                assert migration.poll() is None and time.monotonic() < deadline, "the build never waited"
+                time.sleep(0.1)
+            with engine.connect() as other_order:
+                other_order.execute(text("SET LOCAL lock_timeout = '2s'"))
+                other_order.execute(write, {"id": another_id})  # must not wait for the migration
+                other_order.commit()
+            open_order.commit()
+            assert migration.wait(timeout=30) == 0
+        finally:
+            open_order.rollback()
+            if migration.poll() is None:
+                migration.wait(timeout=30)
+
+    with engine.connect() as db:
+        valid = text("SELECT indisvalid FROM pg_index WHERE indexrelid = 'ix_orders_org_created_id'::regclass")
+        assert db.execute(valid).scalar() is True
