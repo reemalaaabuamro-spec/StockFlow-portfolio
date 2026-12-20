@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ErrorMessage } from "./ErrorMessage";
-import { DEMO_COMPANIES, DEMO_PASSWORD, DEMO_ROLES, demoEmail, showDemoAccounts } from "./demoAccounts";
 import { useSession } from "./session";
 
 // Each one is a property of the backend that has tests. Keep it that way.
@@ -24,18 +23,14 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [visible, setVisible] = useState(false);
 
-  async function signIn(email: string, password: string) {
+  async function submit(event: FormEvent) {
+    event.preventDefault();
     setError(null);
     try {
       await login(email, password);
     } catch (failure) {
       setError((failure as Error).message);
     }
-  }
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    void signIn(email, password);
   }
 
   return (
@@ -96,23 +91,6 @@ export function LoginPage() {
             </Button>
           </form>
 
-          {showDemoAccounts && (
-            <div className="mt-10 border-t pt-4 text-sm text-muted-foreground">
-              <p className="mb-1">Demo accounts</p>
-              {DEMO_COMPANIES.map((company) => (
-                <div key={company} className="flex items-center gap-1">
-                  <span className="w-12 font-semibold capitalize">{company}</span>
-                  {DEMO_ROLES.map((role) => (
-                    <button key={role} type="button" disabled={busy} aria-label={`${company} ${role}`}
-                      onClick={() => void signIn(demoEmail(company, role), DEMO_PASSWORD)}
-                      className="rounded-md px-2 py-1 capitalize underline-offset-4 hover:bg-muted hover:text-foreground hover:underline">
-                      {role}
-                    </button>
-                  ))}
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       </main>
     </div>

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
+import { signIn } from "./testing";
 
 const json = (body: unknown) => new Response(JSON.stringify(body));
 const order = (id: number, status = "shipped") => ({ id, status, total_amount: "10.00", item_count: 1, created_at: "2026-12-20T10:00:00" });
@@ -43,7 +44,7 @@ async function openOrders() {
       </SessionProvider>
     </QueryClientProvider>,
   );
-  await user.click(screen.getByRole("button", { name: "noor admin" }));
+  await signIn(user);
   await screen.findByText("#2");
   return user;
 }

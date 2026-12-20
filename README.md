@@ -65,13 +65,24 @@ erDiagram
 Also: `import_seen_skus` (duplicates within one import), `webhook_events` (replays), `payment_circuit`
 (pause while a provider is down).
 
-## Run it
+## Try it locally
 
-Needs only Docker.
+The API needs only Docker:
 
 ```
 docker compose up
 ```
+
+The web interface needs Node 24, and for now runs beside it:
+
+```
+cd frontend
+npm ci
+npm run dev        # http://127.0.0.1:5173
+```
+
+Sign in with one of the demo accounts in the table below. In this development mode the top bar can switch
+between the two companies, to show that each sees only its own data.
 
 Open http://127.0.0.1:8000/docs, call `POST /auth/login`, press **Authorize** with the token.
 The API description is also in [docs/openapi.json](docs/openapi.json).

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
+import { signIn } from "./testing";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const WAREHOUSES: Record<string, { id: number; name: string }[]> = {
@@ -53,7 +54,7 @@ async function signInAsNoor() {
       </SessionProvider>
     </QueryClientProvider>,
   );
-  await user.click(screen.getByRole("button", { name: "noor admin" }));
+  await signIn(user);
   await screen.findByText("Noor laptop");
   return user;
 }
@@ -99,4 +100,17 @@ test("the eye button shows and hides the password", async () => {
   expect(field.type).toBe("text");
   await user.click(screen.getByRole("button", { name: "Hide password" }));
   expect(field.type).toBe("password");
+});
+
+test("the login page names no demo account", () => {
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <SessionProvider>
+        <MemoryRouter>
+          <App />
+        </MemoryRouter>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  expect(document.body.textContent).not.toMatch(/demo|noor|quds/i);
 });

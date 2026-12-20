@@ -7,6 +7,7 @@ import { App } from "./App";
 import { steps, type Timeline } from "./OrderStepper";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
+import { signIn } from "./testing";
 
 const json = (body: unknown) => new Response(JSON.stringify(body));
 const at = "2026-12-20T10:00:00";
@@ -49,7 +50,7 @@ test("polls while the order moves and stops when it has arrived", async () => {
       </SessionProvider>
     </QueryClientProvider>,
   );
-  await user.click(screen.getByRole("button", { name: "noor admin" }));
+  await signIn(user);
 
   await vi.waitFor(() => expect(asked).toBe(3), { timeout: 4000 });
   await screen.findByText("Order details.");

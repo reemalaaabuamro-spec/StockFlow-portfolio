@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
+import { signIn } from "./testing";
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers });
@@ -61,7 +62,7 @@ async function openForm() {
       </SessionProvider>
     </QueryClientProvider>,
   );
-  await user.click(screen.getByRole("button", { name: "noor admin" }));
+  await signIn(user);
   await screen.findByRole("option", { name: /Laptop/ });
   await user.selectOptions(screen.getByLabelText("Product 1"), "5");
   return user;
@@ -152,7 +153,7 @@ test("a session that expires mid-order keeps the key for after signing in again"
   await user.click(await again());
   await screen.findByText("Your session ended. Sign in again.");
 
-  await user.click(screen.getByRole("button", { name: "noor admin" }));
+  await signIn(user);
   await user.click(await again());
 
   await created();
