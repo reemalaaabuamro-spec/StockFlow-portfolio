@@ -116,3 +116,17 @@ def test_the_migration_fills_totals_for_existing_orders(client, register):
 
     [row] = client.get("/orders", headers=headers).json()
     assert (row["total_amount"], row["item_count"]) == ("30.00", 3)
+
+
+def test_the_index_returns_the_list_already_sorted(client, register):
+    """A test table is too small for the planner to choose well by itself, so sorting and scanning
+    the whole table are switched off: the question is only whether the index CAN give this order."""
+    admin_shop(client, register)
+    with engine.connect() as db:
+        for setting in ("enable_seqscan", "enable_bitmapscan", "enable_sort"):
+            db.execute(text(f"SET LOCAL {setting} = off"))
+        plan = "\n".join(db.execute(text(
+            "EXPLAIN SELECT id FROM orders WHERE organization_id = 1 ORDER BY created_at DESC, id DESC LIMIT 50"
+        )).scalars())
+
+    assert "Index" in plan and "ix_orders_org_created_id" in plan and "Sort" not in plan, plan

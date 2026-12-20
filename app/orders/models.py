@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     Numeric,
     String,
     UniqueConstraint,
@@ -20,6 +21,8 @@ class Order(Base):
     __tablename__ = "orders"
     __table_args__ = (
         UniqueConstraint("organization_id", "id", name="uq_orders_org_id"),
+        # GET /orders: one company's orders, already in the order the list returns them.
+        Index("ix_orders_org_created_id", "organization_id", "created_at", "id"),
         CheckConstraint(
             "status IN ('payment_pending', 'paid', 'payment_failed', 'payment_review', 'payment_conflict', "
             "'shipping_pending', 'shipped', 'shipping_review')",
