@@ -110,11 +110,17 @@ export function useApi() {
 }
 
 /** Every query key starts with the company and user, so one account never finds another's answer. */
+export function useScopedKey() {
+  const { session } = useSession();
+  return (...key: unknown[]) => [session?.me.organization.id, session?.me.email, ...key];
+}
+
 export function useApiQuery<T>(key: readonly unknown[], path: string, enabled = true) {
   const { session } = useSession();
   const api = useApi();
+  const scoped = useScopedKey();
   return useQuery({
-    queryKey: [session?.me.organization.id, session?.me.email, ...key],
+    queryKey: scoped(...key),
     queryFn: () => api<T>(path),
     enabled: enabled && session !== null,
   });

@@ -1,4 +1,12 @@
+import { Boxes } from "lucide-react";
 import { useSearchParams } from "react-router";
+import { EmptyState } from "@/components/EmptyState";
+import { NativeSelect } from "@/components/NativeSelect";
+import { PageHeader } from "@/components/PageHeader";
+import { TableSkeleton } from "@/components/TableSkeleton";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorMessage } from "./ErrorMessage";
 import { useApiQuery } from "./session";
 
@@ -40,49 +48,58 @@ export function InventoryPage() {
 
   return (
     <>
-      <h1>Products and stock</h1>
-      <ErrorMessage error={warehouses.error} />
-      {warehouses.isLoading && <p>Loading…</p>}
-      {warehouses.data?.length === 0 && <p>No warehouses yet.</p>}
-      {warehouses.data && warehouses.data.length > 0 && (
-        <label className="narrow-field">
-          Warehouse
-          <select value={selected ?? ""} onChange={(e) => show(Number(e.target.value), 1)}>
-            {!warehouses.data.some((w) => w.id === selected) && <option value={selected ?? ""}>Choose a warehouse</option>}
-            {warehouses.data.map((w) => (
-              <option key={w.id} value={w.id}>{w.name}</option>
-            ))}
-          </select>
-        </label>
-      )}
-      <ErrorMessage error={stock.error} />
-      {stock.isLoading && <p>Loading…</p>}
-      {rows && rows.length === 0 && <p>No products here.</p>}
-      {selected !== null && rows && rows.length > 0 && (
-        <>
-          <table>
-            <thead>
-              <tr><th>SKU</th><th>Product</th><th>Price</th><th>Quantity</th></tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.product_id}>
-                  <td>{row.sku}</td>
-                  <td>{row.name}</td>
-                  <td className="number">{row.price}</td>
-                  <td className="number">{row.quantity}</td>
-                </tr>
+      <PageHeader title="Products and stock" description="What each warehouse holds right now.">
+        {warehouses.data && warehouses.data.length > 0 && (
+          <label className="flex flex-col gap-1 text-sm font-semibold">
+            Warehouse
+            <NativeSelect value={selected ?? ""} onChange={(e) => show(Number(e.target.value), 1)}>
+              {!warehouses.data.some((w) => w.id === selected) && <option value={selected ?? ""}>Choose a warehouse</option>}
+              {warehouses.data.map((w) => (
+                <option key={w.id} value={w.id}>{w.name}</option>
               ))}
-            </tbody>
-          </table>
-          {(page > 1 || hasNext) && (
-            <p className="row">
-              <button disabled={page === 1} onClick={() => show(selected, page - 1)}>Previous</button>
-              <span>Page {page}</span>
-              <button disabled={!hasNext} onClick={() => show(selected, page + 1)}>Next</button>
-            </p>
+            </NativeSelect>
+          </label>
+        )}
+      </PageHeader>
+      <ErrorMessage error={warehouses.error} />
+      <ErrorMessage error={stock.error} />
+      {!warehouses.error && !stock.error && (
+        <Card className="gap-0 overflow-hidden py-0">
+          {(warehouses.isLoading || stock.isLoading) && <TableSkeleton />}
+          {warehouses.data?.length === 0 && <EmptyState icon={Boxes} title="No warehouses yet" text="Stock appears here once a warehouse exists." />}
+          {rows && rows.length === 0 && <EmptyState icon={Boxes} title="No products yet" text="Add products or import a CSV file." />}
+          {selected !== null && rows && rows.length > 0 && (
+            <Table className="text-base">
+              <TableHeader className="bg-muted">
+                <TableRow>
+                  <TableHead className="px-5">SKU</TableHead>
+                  <TableHead>Product</TableHead>
+                  <TableHead className="text-right">Price</TableHead>
+                  <TableHead className="px-5 text-right">Quantity</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={row.product_id}>
+                    <TableCell className="px-5 py-3.5 font-mono text-sm text-muted-foreground">{row.sku}</TableCell>
+                    <TableCell className="font-semibold">{row.name}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.price}</TableCell>
+                    <TableCell className={`px-5 text-right font-bold tabular-nums ${row.quantity === 0 ? "text-destructive" : ""}`}>
+                      {row.quantity}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           )}
-        </>
+        </Card>
+      )}
+      {selected !== null && (page > 1 || hasNext) && (
+        <div className="mt-4 flex items-center gap-3">
+          <Button variant="outline" disabled={page === 1} onClick={() => show(selected, page - 1)}>Previous</Button>
+          <span>Page {page}</span>
+          <Button variant="outline" disabled={!hasNext} onClick={() => show(selected, page + 1)}>Next</Button>
+        </div>
       )}
     </>
   );

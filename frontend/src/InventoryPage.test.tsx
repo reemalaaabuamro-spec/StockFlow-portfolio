@@ -47,7 +47,7 @@ async function signInAsNoor() {
   render(
     <QueryClientProvider client={createQueryClient()}>
       <SessionProvider>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={["/inventory"]}>
           <App />
         </MemoryRouter>
       </SessionProvider>

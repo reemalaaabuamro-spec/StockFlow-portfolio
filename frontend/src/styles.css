@@ -1,20 +1,60 @@
-body { margin: 0; font-family: system-ui, sans-serif; color: #1c2330; background: #f6f7f9; }
-header { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; padding: 0.75rem 1rem; background: #1c2330; color: white; }
-header .who { flex: 1; }
-main { padding: 1rem; max-width: 60rem; }
-main.narrow { max-width: 24rem; margin: 3rem auto; }
-label { display: block; margin-bottom: 0.75rem; }
-input, select { display: block; width: 100%; box-sizing: border-box; padding: 0.4rem; margin-top: 0.25rem; }
-button { padding: 0.4rem 0.8rem; cursor: pointer; }
-button:disabled { cursor: wait; opacity: 0.6; }
-.row { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
-.company { width: 4rem; text-transform: capitalize; }
-.error { color: #b3261e; }
-header .error { color: #ffb4ab; }
-.notice { color: #7a5200; }
-header nav a { color: #c9d4ea; margin-right: 0.75rem; }
-header nav a.active { color: white; font-weight: 600; }
-table { border-collapse: collapse; width: 100%; background: white; }
-th, td { border: 1px solid #dde1e8; padding: 0.4rem 0.6rem; text-align: left; }
-.number { text-align: right; font-variant-numeric: tabular-nums; }
-.narrow-field { max-width: 20rem; }
+@import "tailwindcss";
+
+/* Design direction "Warm Commerce". shadcn/ui components read these variables. */
+:root {
+  --radius: 0.75rem;
+  --background: #faf8f4;
+  --foreground: #1f2430;
+  --card: #ffffff;
+  --card-foreground: #1f2430;
+  --popover: #ffffff;
+  --popover-foreground: #1f2430;
+  --primary: #0f766e;
+  --primary-foreground: #ffffff;
+  --secondary: #f1ede4;
+  --secondary-foreground: #1f2430;
+  --muted: #f4f1ea;
+  --muted-foreground: #5f5a51;
+  --accent: #efeae0;
+  --accent-foreground: #1f2430;
+  --destructive: #b42318;
+  --border: #e6dfd2;
+  --input: #cfc6b4;
+  --ring: #0f766e;
+  --sidebar: #14213d;
+  --sidebar-foreground: #d6dcea;
+  --sidebar-active: #263a66;
+}
+
+@theme inline {
+  --font-sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-active: var(--sidebar-active);
+}
+
+@layer base {
+  /* Every size in Tailwind is in rem: this makes text and spacing larger, for the video. */
+  html { font-size: 17px; }
+  body { @apply bg-background text-foreground font-sans antialiased; }
+  * { @apply border-border; }
+  button:not(:disabled), select:not(:disabled) { cursor: pointer; }
+}
