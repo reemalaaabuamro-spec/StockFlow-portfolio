@@ -1,5 +1,6 @@
 """GET /orders: newest first, one row per order, only the caller's company."""
 
+import base64
 import os
 import subprocess
 import sys
@@ -38,10 +39,26 @@ def execute(sql, **values):
         db.commit()
 
 
-def ids(client, headers, **params):
+def page(client, headers, **params):
     response = client.get("/orders", params=params, headers=headers)
     assert response.status_code == 200, response.text
-    return [row["id"] for row in response.json()]
+    return response.json()
+
+
+def ids(client, headers, **params):
+    return [row["id"] for row in page(client, headers, **params)["items"]]
+
+
+def walk(client, headers, **params) -> list[list[int]]:
+    """Follows next_cursor to the end; returns the ids of every page."""
+    pages, cursor = [], None
+    while True:
+        body = page(client, headers, **params, **({"cursor": cursor} if cursor else {}))
+        pages.append([row["id"] for row in body["items"]])
+        cursor = body["next_cursor"]
+        if cursor is None:
+            return pages
+        assert len(pages) < 20, "the cursor does not move forward"
 
 
 def test_a_row_has_the_totals_taken_at_purchase_time(client, register):
@@ -49,7 +66,7 @@ def test_a_row_has_the_totals_taken_at_purchase_time(client, register):
     order_id = place(client, headers, warehouse, {first: 2, second: 3})
     client.put(f"/products/{first}", json={"sku": "Noor-1", "name": "x", "price": "99.00"}, headers=headers)
 
-    [row] = client.get("/orders", headers=headers).json()
+    [row] = page(client, headers)["items"]
 
     assert set(row) == {"id", "status", "total_amount", "item_count", "created_by", "created_at"}
     assert (row["id"], row["status"], row["total_amount"], row["item_count"]) == (order_id, "payment_pending", "50.00", 5)
@@ -67,13 +84,70 @@ def test_newest_first_and_the_id_breaks_ties(client, register):
 def test_status_filter_and_pages(client, register):
     headers, warehouse, (first, _) = admin_shop(client, register)
     a, b, c = (place(client, headers, warehouse, {first: 1}) for _ in range(3))
-    execute("UPDATE orders SET status = 'paid' WHERE id = :id", id=b)
+    execute("UPDATE orders SET status = 'paid' WHERE id <> :id", id=b)
 
-    assert ids(client, headers, status="paid") == [b]
-    assert ids(client, headers, limit=2) == [c, b]
-    assert ids(client, headers, limit=2, offset=2) == [a]
-    for bad in ({"limit": 101}, {"limit": 0}, {"offset": -1}, {"status": "lost"}):
+    assert ids(client, headers, status="payment_pending") == [b]
+    assert walk(client, headers, status="paid", limit=1) == [[c], [a]]
+    assert walk(client, headers, limit=2) == [[c, b], [a]]
+    assert walk(client, headers, limit=3) == [[c, b, a]]  # exactly full: no empty page after it
+    for bad in ({"limit": 101}, {"limit": 0}, {"status": "lost"}):
         assert client.get("/orders", params=bad, headers=headers).status_code == 422
+
+
+def test_orders_with_the_same_time_are_neither_lost_nor_repeated(client, register):
+    headers, warehouse, (first, _) = admin_shop(client, register)
+    older = place(client, headers, warehouse, {first: 1})
+    same = [place(client, headers, warehouse, {first: 1}) for _ in range(5)]
+    execute("UPDATE orders SET created_at = '2026-01-01 10:00:00.123456' WHERE id <> :id", id=older)
+    execute("UPDATE orders SET created_at = '2025-01-01' WHERE id = :id", id=older)
+
+    pages = walk(client, headers, limit=2)
+
+    assert pages == [[same[4], same[3]], [same[2], same[1]], [same[0], older]]
+
+
+def test_an_order_placed_between_two_pages_does_not_shift_them(client, register):
+    headers, warehouse, (first, _) = admin_shop(client, register)
+    a, b, c = (place(client, headers, warehouse, {first: 1}) for _ in range(3))
+
+    start = page(client, headers, limit=2)
+    newest = place(client, headers, warehouse, {first: 1})
+    rest = page(client, headers, limit=2, cursor=start["next_cursor"])
+
+    assert [row["id"] for row in start["items"]] == [c, b]
+    assert ([row["id"] for row in rest["items"]], rest["next_cursor"]) == ([a], None)
+    assert ids(client, headers) == [newest, c, b, a]
+
+
+def test_a_cursor_works_only_with_the_filter_it_came_from(client, register):
+    headers, warehouse, (first, _) = admin_shop(client, register)
+    for _ in range(2):
+        place(client, headers, warehouse, {first: 1})
+    unfiltered = page(client, headers, limit=1)["next_cursor"]
+    filtered = page(client, headers, limit=1, status="payment_pending")["next_cursor"]
+    wrong_types = base64.urlsafe_b64encode(b'{"at": "soon", "id": "1", "status": null}').decode()
+
+    for params in (
+        {"cursor": filtered},
+        {"cursor": filtered, "status": "paid"},
+        {"cursor": unfiltered, "status": "payment_pending"},
+        {"cursor": "not a cursor"},
+        {"cursor": wrong_types},
+        {"cursor": ""},
+    ):
+        assert client.get("/orders", params=params, headers=headers).status_code == 422, params
+
+
+def test_a_cursor_of_another_company_shows_only_my_orders(client, register):
+    headers, warehouse, (first, _) = admin_shop(client, register)
+    mine = place(client, headers, warehouse, {first: 1})
+    other, other_warehouse, (product, _) = admin_shop(client, register, "Quds", "admin@quds.example.com")
+    for _ in range(2):
+        place(client, other, other_warehouse, {product: 1})
+
+    stolen = page(client, other, limit=1)["next_cursor"]
+
+    assert ids(client, headers, cursor=stolen) == [mine]
 
 
 def test_another_company_sees_none_of_them(client, register):
@@ -118,22 +192,38 @@ def test_the_migration_fills_totals_for_existing_orders(client, register):
     command.downgrade(config, "0009")
     command.upgrade(config, "head")
 
-    [row] = client.get("/orders", headers=headers).json()
+    [row] = page(client, headers)["items"]
     assert (row["total_amount"], row["item_count"]) == ("30.00", 3)
 
 
-def test_the_index_returns_the_list_already_sorted(client, register):
+def test_the_index_gives_both_pages_sorted_and_jumps_to_the_cursor(client, register):
     """A test table is too small for the planner to choose well by itself, so sorting and scanning
-    the whole table are switched off: the question is only whether the index CAN give this order."""
-    admin_shop(client, register)
-    with engine.connect() as db:
-        for setting in ("enable_seqscan", "enable_bitmapscan", "enable_sort"):
-            db.execute(text(f"SET LOCAL {setting} = off"))
-        plan = "\n".join(db.execute(text(
-            "EXPLAIN SELECT id FROM orders WHERE organization_id = 1 ORDER BY created_at DESC, id DESC LIMIT 50"
-        )).scalars())
+    the whole table are switched off: the question is only what the index CAN do with the real SQL."""
+    headers, warehouse, (first, _) = admin_shop(client, register)
+    for _ in range(2):
+        place(client, headers, warehouse, {first: 1})
+    cursor = page(client, headers, limit=1)["next_cursor"]
 
-    assert "Index" in plan and "ix_orders_org_created_id" in plan and "Sort" not in plan, plan
+    def plan_of(**params):
+        seen = []
+
+        def record(conn, db_cursor, statement, parameters, context, executemany):
+            seen.append((statement, parameters))
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            page(client, headers, **params)
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+        with engine.connect() as db:
+            for setting in ("enable_seqscan", "enable_bitmapscan", "enable_sort"):
+                db.exec_driver_sql(f"SET LOCAL {setting} = off")
+            return "\n".join(db.exec_driver_sql("EXPLAIN " + seen[-1][0], seen[-1][1]).scalars())
+
+    for plan in (plan_of(), plan_of(cursor=cursor)):
+        assert "ix_orders_org_created_id" in plan and "Sort" not in plan, plan
+    [condition] = [line for line in plan_of(cursor=cursor).splitlines() if "Index Cond" in line]
+    assert "ROW(created_at, id) <" in condition, condition  # a place to start from, not a filter
 
 
 def test_building_the_index_does_not_stop_writes(client, register):

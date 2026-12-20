@@ -1,5 +1,6 @@
 """The order list as different companies use it. Started by scripts/bench_load.py, which passes one
-admin token per company in BENCH_TOKENS. Think time is 1-5 s; BENCH_NO_WAIT=1 makes it a stress test.
+admin token per company in BENCH_TOKENS and the far page's cursor in
+BENCH_FAR_CURSOR. Think time is 1-5 s; BENCH_NO_WAIT=1 makes it a stress test.
 """
 
 import json
@@ -17,7 +18,7 @@ CASES = {
     "medium, first page": (20, MEDIUM, ""),
     "giant, first page": (18, GIANT, ""),
     "giant, payment_conflict": (7, GIANT, "?status=payment_conflict"),
-    "giant, offset 400000": (5, GIANT, "?offset=400000"),
+    "giant, after 400000 orders": (5, GIANT, f"?cursor={os.environ['BENCH_FAR_CURSOR']}"),
 }
 
 

@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from scripts.bench_single import headers_for  # also points DATABASE_URL at the bench database
+from scripts.bench_single import cursor_after, headers_for  # also points DATABASE_URL at the bench database
 
 import httpx
 import psutil
@@ -100,6 +100,7 @@ def main(label: str, stress: bool, seconds: int, runs: int, steps: list[int]):
     base = f"http://127.0.0.1:{port}"
     env = {**os.environ, "BENCH_TOKENS": json.dumps(
         {org: headers_for(org)["Authorization"].split()[1] for org in range(1, 101)})}
+    env["BENCH_FAR_CURSOR"] = cursor_after(1, 400_000)
     if stress:
         env["BENCH_NO_WAIT"] = "1"
     server = subprocess.Popen(

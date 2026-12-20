@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from psycopg.errors import LockNotAvailable
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, select, text, tuple_, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -20,6 +20,7 @@ from app.audit.models import AuditLog
 from app.db import get_db
 from app.inventory import service as inventory
 from app.inventory.models import Warehouse
+from app.orders.cursor import Cursor, decode
 from app.orders.models import IdempotencyKey, Order, OrderItem
 from app.payments import service as payments
 from app.payments import circuit, provider
@@ -222,18 +223,29 @@ OrderStatus = Literal[
 def list_orders(
     status: OrderStatus | None = None,
     limit: int = Query(50, ge=1, le=100),
-    offset: int = Query(0, ge=0),
+    cursor: str | None = Query(None, max_length=300),
     membership: Membership = Depends(current_membership),
     db: Session = Depends(get_db),
 ):
-    """Newest first. Items are not included, see GET /orders/{id}."""
+    """Newest first. Send next_cursor back to get the following page; null means there is none.
+    Items are not included, see GET /orders/{id}."""
     query = select(
         Order.id, Order.status, Order.total_amount, Order.item_count, Order.created_by, Order.created_at
     ).where(Order.organization_id == membership.organization_id)
     if status is not None:
         query = query.where(Order.status == status)
-    rows = db.execute(query.order_by(Order.created_at.desc(), Order.id.desc()).limit(limit).offset(offset))
-    return [{**row._mapping, "total_amount": str(row.total_amount)} for row in rows]
+    if cursor is not None:
+        last = decode(cursor, status)
+        # A row comparison: older, or the same time and a smaller id. The index can jump to it.
+        query = query.where(tuple_(Order.created_at, Order.id) < tuple_(last.at, last.id))
+    # One more than asked for: its presence says whether another page exists.
+    rows = db.execute(query.order_by(Order.created_at.desc(), Order.id.desc()).limit(limit + 1)).all()
+    next_cursor = None
+    if len(rows) > limit:
+        rows = rows[:limit]
+        next_cursor = Cursor(at=rows[-1].created_at, id=rows[-1].id, status=status).encode()
+    items = [{**row._mapping, "total_amount": str(row.total_amount)} for row in rows]
+    return {"items": items, "next_cursor": next_cursor}
 
 
 @router.get("/{order_id}")

@@ -33,11 +33,12 @@ from sqlalchemy import event, text  # noqa: E402
 from app.auth.security import create_token  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.main import app  # noqa: E402
+from app.orders.cursor import Cursor  # noqa: E402
 
 CASES = {  # name: (company, query string)
     "small, first page": (7, ""),
     "giant, first page": (1, ""),
-    "giant, offset 400000": (1, "?offset=400000"),
+    "giant, after 400000 orders": (1, None),  # the cursor is taken from the data, see main()
     "giant, payment_conflict": (1, "?status=payment_conflict"),
 }
 PASSES, REQUESTS, WARMUP = 3, 50, 5
@@ -49,6 +50,17 @@ def headers_for(org: int) -> dict:
             text("SELECT user_id FROM memberships WHERE organization_id = :o AND role = 'admin'"), {"o": org}
         ).scalar_one()
     return {"Authorization": f"Bearer {create_token(user, org)}"}
+
+
+def cursor_after(org: int, position: int) -> str:
+    """The cursor a client would hold after reading `position` orders of this company."""
+    with engine.connect() as db:
+        at, order_id = db.execute(
+            text("SELECT created_at, id FROM orders WHERE organization_id = :o"
+                 " ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET :skip"),
+            {"o": org, "skip": position - 1},
+        ).one()
+    return Cursor(at=at, id=order_id, status=None).encode()
 
 
 def statements_of(path: str, headers: dict) -> list[tuple[str, object]]:
@@ -91,6 +103,7 @@ def measure(base: str, path: str, headers: dict) -> list[float]:
 
 
 def main(label: str):
+    CASES["giant, after 400000 orders"] = (1, f"?cursor={cursor_after(1, 400_000)}")
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
