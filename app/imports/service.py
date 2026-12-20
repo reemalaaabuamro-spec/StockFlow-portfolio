@@ -22,6 +22,7 @@ from app.catalog.models import Product
 from app.catalog.routes import ProductIn
 from app.db import engine
 from app.imports.models import ImportJob, ImportRowError, ImportSeenSku
+from app.imports.spreadsheet import unescape
 
 log = logging.getLogger("stockflow.imports")
 
@@ -74,6 +75,8 @@ def save_upload(db: Session, organization_id: int, user_id: int, filename: str, 
                 size += len(chunk)
                 if size > max_bytes:
                     raise TooLarge()
+                if b"\x00" in chunk:  # a text file never holds one; also the database refuses it
+                    raise NotText()
                 digest.update(chunk)
                 out.write(chunk)
         job.sha256 = digest.hexdigest()
@@ -86,6 +89,10 @@ def save_upload(db: Session, organization_id: int, user_id: int, filename: str, 
 
 
 class TooLarge(Exception):
+    pass
+
+
+class NotText(Exception):
     pass
 
 
@@ -229,7 +236,7 @@ def _validate(row: dict) -> tuple[dict | None, str | None]:
     if any(row.get(c) is None for c in REQUIRED_COLUMNS):
         return None, "too few columns"
     try:
-        product = ProductIn.model_validate({c: row[c] for c in REQUIRED_COLUMNS})
+        product = ProductIn.model_validate({c: unescape(row[c]) for c in REQUIRED_COLUMNS})
     except ValidationError as error:
         first = error.errors()[0]
         return None, f"{'.'.join(map(str, first['loc']))}: {first['msg']}"

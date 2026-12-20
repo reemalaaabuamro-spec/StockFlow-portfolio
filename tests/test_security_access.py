@@ -1,0 +1,193 @@
+"""Who may call what, and no company reaches another company's data.
+
+POLICY is the list of every endpoint of the application. A new endpoint fails
+test_every_endpoint_has_a_policy until someone writes down who may call it and how another
+company would attack it; the tests below then check both for real.
+"""
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import jwt
+import pytest
+from helpers import setup_shop, with_key
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.auth.models import Membership, User
+from app.auth.security import SECRET_KEY, create_token
+from app.db import engine
+from app.imports import service as imports
+from app.main import app
+from app.payments.models import PaymentAttempt, PaymentConflict
+
+ADMIN, MANAGER, EMPLOYEE = "admin", "manager", "employee"
+EVERYONE, STAFF, ADMINS = (ADMIN, MANAGER, EMPLOYEE), (ADMIN, MANAGER), (ADMIN,)
+CSV = b"sku,name,price\nIMP-1,Imported,1.00\nIMP-2,Broken,abc\n"
+
+PRODUCT = {"sku": "NEW-1", "name": "New", "price": "1.00"}
+ORDER = lambda w: {"warehouse_id": w["warehouse"], "payment_token": "tok_ok",
+                   "items": [{"product_id": w["product"], "quantity": 1}]}
+
+# (method, path): (roles, request built from company A's ids, what company B must get with it)
+# "request" may hold json, files and headers. B's expectation: a status code, or "empty".
+POLICY = {
+    ("POST", "/products"): (STAFF, lambda w: {"json": {**PRODUCT, "organization_id": w["org"]}}, 422),
+    ("GET", "/products"): (EVERYONE, lambda w: {}, "empty"),
+    ("GET", "/products/{product_id}"): (EVERYONE, lambda w: {}, 404),
+    ("PUT", "/products/{product_id}"): (STAFF, lambda w: {"json": PRODUCT}, 404),
+    ("DELETE", "/products/{product_id}"): (ADMINS, lambda w: {}, 404),
+    ("POST", "/warehouses"): (STAFF, lambda w: {"json": {"name": "New", "organization_id": w["org"]}}, 422),
+    ("POST", "/warehouses/{warehouse_id}/receive"): (
+        STAFF, lambda w: {"json": {"product_id": w["product"], "quantity": 5}}, 404),
+    ("POST", "/orders"): (EVERYONE, lambda w: {"json": ORDER(w), "headers": with_key({})}, 404),
+    ("GET", "/orders"): (EVERYONE, lambda w: {}, "empty"),
+    ("GET", "/orders/{order_id}"): (EVERYONE, lambda w: {}, 404),
+    ("POST", "/orders/{order_id}/resolve"): (ADMINS, lambda w: {"json": {"outcome": "failed"}}, 404),
+    ("POST", "/orders/{order_id}/shipping/retry"): (ADMINS, lambda w: {"json": {"note": "again"}}, 404),
+    ("POST", "/imports"): (STAFF, lambda w: {"files": {"file": ("p.csv", CSV)},
+                                             "data": {"organization_id": str(w["org"])}}, 202),
+    ("GET", "/imports/{job_id}"): (EVERYONE, lambda w: {}, 404),
+    ("GET", "/imports/{job_id}/errors"): (EVERYONE, lambda w: {}, 404),
+    ("GET", "/imports/{job_id}/errors.csv"): (EVERYONE, lambda w: {}, 404),
+    ("GET", "/payment-conflicts"): (ADMINS, lambda w: {}, "empty"),
+    ("POST", "/payment-conflicts/{conflict_id}/close"): (ADMINS, lambda w: {"json": {"note": "seen"}}, 404),
+}
+# No login: registration and login are public, the webhook is checked by its signature.
+PUBLIC = {("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/webhooks/payments")}
+
+
+def endpoints() -> set[tuple[str, str]]:
+    return {(method.upper(), path) for path, methods in app.openapi()["paths"].items() for method in methods}
+
+
+def test_every_endpoint_has_a_policy():
+    assert endpoints() == set(POLICY) | PUBLIC
+    hidden = [p.name for p in Path("app").rglob("*.py")
+              if "include_in_schema" in p.read_text(encoding="utf-8") and p.name != "fake_provider.py"]
+    assert hidden == [], "an endpoint hidden from the schema would escape this list"
+
+
+@pytest.fixture
+def world(client, register, tmp_path, monkeypatch):
+    """Company A with one of everything, and users of every role in it."""
+    monkeypatch.setenv("IMPORT_DIR", str(tmp_path))
+    admin = register("Noor", "admin@noor.example.com")
+    warehouse, products = setup_shop(client, admin, {"A-1": 100})
+    product = products["A-1"]
+    ids = {"warehouse": warehouse, "product": product}
+    order = client.post("/orders", json=ORDER(ids), headers=with_key(admin))
+    assert order.status_code == 201, order.text
+    job = client.post("/imports", files={"file": ("p.csv", CSV)}, headers=admin)
+    assert job.status_code == 202, job.text
+    imports.run_pending()
+    with Session(engine) as db:
+        org = db.scalar(text("SELECT organization_id FROM orders WHERE id = :id"), {"id": order.json()["id"]})
+        attempt = db.query(PaymentAttempt).filter_by(order_id=order.json()["id"]).one()
+        conflict = PaymentConflict(
+            organization_id=org, order_id=attempt.order_id, attempt_id=attempt.id,
+            reason="amount_mismatch", claimed_outcome="succeeded", claimed_amount=1,
+        )
+        db.add(conflict)
+        tokens = {}
+        for role in EVERYONE:
+            user = User(email=f"{role}2@noor.example.com", password_hash="-")
+            db.add(user)
+            db.flush()
+            db.add(Membership(organization_id=org, user_id=user.id, role=role))
+            tokens[role] = {"Authorization": f"Bearer {create_token(user.id, org)}"}
+        db.commit()
+        ids |= {"org": org, "order": order.json()["id"], "job": job.json()["id"], "conflict": conflict.id}
+    ids["tokens"] = tokens
+    ids["other"] = register("Quds", "admin@quds.example.com")
+    return ids
+
+
+def send(client, endpoint, world, headers, own_body=False):
+    """own_body: drop the organization_id that only the attack sends."""
+    method, path = endpoint
+    _, request, _ = POLICY[endpoint]
+    url = path.format(product_id=world["product"], warehouse_id=world["warehouse"], order_id=world["order"],
+                      job_id=world["job"], conflict_id=world["conflict"])
+    built = request(world)
+    if own_body and "json" in built:
+        built["json"] = {k: v for k, v in built["json"].items() if k != "organization_id"}
+    return client.request(method, url, **{**built, "headers": {**built.get("headers", {}), **headers}})
+
+
+def data_of(org: int) -> dict:
+    """Every row of one company, in every table that has an organization_id."""
+    with Session(engine) as db:
+        tables = db.scalars(text(
+            "SELECT table_name FROM information_schema.columns WHERE table_schema = 'public'"
+            " AND column_name = 'organization_id' ORDER BY 1")).all()
+        assert len(tables) >= 10
+        return {
+            table: db.scalars(text(
+                f"SELECT CAST(t AS text) FROM {table} t WHERE organization_id = :org ORDER BY 1"), {"org": org}).all()
+            for table in tables
+        }
+
+
+@pytest.mark.parametrize("endpoint", list(POLICY), ids=lambda e: f"{e[0]} {e[1]}")
+def test_roles(client, world, endpoint):
+    roles = POLICY[endpoint][0]
+    assert send(client, endpoint, world, {}).status_code == 401
+    before = data_of(world["org"])
+    for role in EVERYONE:
+        if role not in roles:
+            assert send(client, endpoint, world, world["tokens"][role]).status_code == 403, role
+    assert data_of(world["org"]) == before, "a refused call changed something"
+    for role in reversed(roles):  # the admin last: it may delete what the others use
+        status = send(client, endpoint, world, world["tokens"][role], own_body=True).status_code
+        assert status not in (401, 403, 404, 422) and status < 500, (role, status)
+
+
+@pytest.mark.parametrize("endpoint", list(POLICY), ids=lambda e: f"{e[0]} {e[1]}")
+def test_another_company_cannot_reach_it(client, world, endpoint):
+    expected = POLICY[endpoint][2]
+    before = data_of(world["org"])
+
+    response = send(client, endpoint, world, world["other"])  # B's ADMIN: the strongest role
+
+    if expected == "empty":
+        assert response.status_code == 200
+        body = response.json()
+        assert (body["items"] if isinstance(body, dict) else body) == []
+    else:
+        assert response.status_code == expected, response.text
+    assert data_of(world["org"]) == before, "another company changed something"
+
+
+def test_an_order_cannot_mix_two_companies(client, world):
+    """B's own warehouse with A's product, and the other way round."""
+    mine, products = setup_shop(client, world["other"], {"B-1": 5})
+    before = data_of(world["org"])
+    for warehouse, product in ((mine, world["product"]), (world["warehouse"], products["B-1"])):
+        body = ORDER({"warehouse": warehouse, "product": product})
+        assert client.post("/orders", json=body, headers=with_key(world["other"])).status_code == 404
+        receive = client.post(f"/warehouses/{warehouse}/receive", json={"product_id": product, "quantity": 1},
+                              headers=world["other"])
+        assert receive.status_code == 404
+    assert data_of(world["org"]) == before
+
+
+def test_forged_and_stale_tokens_are_refused(client, world):
+    claims = jwt.decode(world["tokens"][ADMIN]["Authorization"].split()[1], SECRET_KEY, algorithms=["HS256"])
+    other = jwt.decode(world["other"]["Authorization"].split()[1], SECRET_KEY, algorithms=["HS256"])
+    hour = datetime.now(timezone.utc) + timedelta(hours=1)
+    bad = {
+        "wrong key": jwt.encode(claims, "x" * 40, algorithm="HS256"),
+        "no signature": jwt.encode(claims, None, algorithm="none"),
+        "expired": jwt.encode({**claims, "exp": hour - timedelta(hours=2)}, SECRET_KEY, algorithm="HS256"),
+        "no expiry": jwt.encode({"sub": claims["sub"], "org": claims["org"]}, SECRET_KEY, algorithm="HS256"),
+        "not a member of that company": jwt.encode({**claims, "org": other["org"]}, SECRET_KEY, algorithm="HS256"),
+    }
+    for name, token in bad.items():
+        response = client.get("/orders", headers={"Authorization": f"Bearer {token}"})
+        assert response.status_code == 401, name
+
+
+def test_the_webhook_refuses_an_unsigned_call(client, world):
+    body = {"event_id": "e", "reference": "r", "outcome": "succeeded", "amount": "1.00"}
+    assert client.post("/webhooks/payments", json=body).status_code in (401, 503)

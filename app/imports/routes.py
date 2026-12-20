@@ -1,5 +1,7 @@
 import csv
 import io
+import re
+import unicodedata
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
@@ -10,6 +12,7 @@ from app.auth.models import Membership
 from app.auth.security import current_membership, require_role
 from app.db import engine, get_db
 from app.imports import service
+from app.imports.spreadsheet import escape
 from app.imports.models import ImportJob, ImportRowError
 
 router = APIRouter(prefix="/imports", tags=["imports"])
@@ -39,6 +42,16 @@ def job_view(job: ImportJob) -> dict:
     }
 
 
+def safe_name(filename: str) -> str:
+    """The name is only shown back (the file is stored as <job id>.csv): no path, no control characters."""
+    name = re.split(r"[/\\]", filename)[-1]
+    name = "".join(c for c in name if not unicodedata.category(c).startswith("C"))
+    stem, dot, extension = name.rpartition(".")
+    if not dot or extension.lower() != "csv":
+        raise HTTPException(415, "Only .csv files are accepted")
+    return f"{stem[:255 - 4]}.{extension}"
+
+
 def find_job(db: Session, membership: Membership, job_id: int) -> ImportJob:
     job = db.scalar(
         select(ImportJob).where(ImportJob.id == job_id, ImportJob.organization_id == membership.organization_id)
@@ -57,11 +70,13 @@ def upload(
     """Accepts the file and queues it. A separate worker process does the import."""
     try:
         job = service.save_upload(
-            db, membership.organization_id, membership.user_id, file.filename or "upload.csv",
+            db, membership.organization_id, membership.user_id, safe_name(file.filename or ""),
             file.file, MAX_UPLOAD_BYTES,
         )
     except service.TooLarge:
         raise HTTPException(413, f"File is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+    except service.NotText:
+        raise HTTPException(415, "This is not a CSV file (it holds binary data)")
     return job_view(job)
 
 
@@ -119,7 +134,7 @@ def download_errors(
                 .execution_options(yield_per=1000)
             )
             for e in stream_db.scalars(query):
-                writer.writerow([e.sku or "", e.name or "", e.price or "", e.line_number, e.reason])
+                writer.writerow([escape(v) for v in (e.sku or "", e.name or "", e.price or "", e.line_number, e.reason)])
                 yield buffer.getvalue()
                 buffer.seek(0)
                 buffer.truncate()

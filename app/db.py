@@ -4,9 +4,12 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session
 
+from app import logsafe  # noqa: F401  (masks secrets in the logs of every process)
+
 load_dotenv()
 
-engine = create_engine(os.environ["DATABASE_URL"])
+# hide_parameters: a failed statement must not print password hashes or tokens with the error.
+engine = create_engine(os.environ["DATABASE_URL"], hide_parameters=True)
 
 
 class Base(DeclarativeBase):
