@@ -18,6 +18,8 @@ interface SessionContext {
   busy: boolean;
   notice: string | null;
   login(email: string, password: string): Promise<void>;
+  /** Signs in with whatever answers a token: login, registering a company, accepting an invitation. */
+  authenticate(path: string, body: object): Promise<void>;
   logout(notice?: string): void;
   /** Ends the session only if this token is still the current one. */
   expire(token: string | undefined): void;
@@ -51,8 +53,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [queryClient],
   );
 
-  const login = useCallback(
-    async (email: string, password: string) => {
+  const authenticate = useCallback(
+    async (path: string, body: object) => {
       const mine = ++attempt.current;
       setBusy(true);
       setNotice(null);
@@ -60,10 +62,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setSession(null); // the old account's screens go away first, so none of them refetches
       forgetEverything(queryClient);
       try {
-        const { access_token } = await request<{ access_token: string }>("/auth/login", {
-          method: "POST",
-          body: { email, password },
-        });
+        const { access_token } = await request<{ access_token: string }>(path, { method: "POST", body });
         const me = await request<Me>("/me", { token: access_token });
         if (mine !== attempt.current) return;
         currentToken.current = access_token;
@@ -75,6 +74,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [queryClient],
   );
 
+  const login = useCallback(
+    (email: string, password: string) => authenticate("/auth/login", { email, password }),
+    [authenticate],
+  );
+
   const expire = useCallback(
     (token: string | undefined) => {
       // A late 401 of an earlier account must not sign out the present one.
@@ -83,7 +87,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [logout],
   );
 
-  return <Context.Provider value={{ session, busy, notice, login, logout, expire }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ session, busy, notice, login, authenticate, logout, expire }}>{children}</Context.Provider>;
 }
 
 export function useSession() {

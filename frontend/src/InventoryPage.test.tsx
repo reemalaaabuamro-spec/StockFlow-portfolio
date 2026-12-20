@@ -29,7 +29,7 @@ beforeEach(() => {
     }
     const company = (init.headers as Record<string, string>).Authorization.split(" ")[1];
     if (path === "/me") {
-      return json({ email: `admin@${company}`, role: "admin", organization: { id: company === "noor" ? 1 : 2, name: company } });
+      return json({ email: `admin@${company}.example.com`, role: "admin", organization: { id: company === "noor" ? 1 : 2, name: company } });
     }
     if (path === "/warehouses") return json(WAREHOUSES[company]);
     const id = Number(path.split("/")[2]);

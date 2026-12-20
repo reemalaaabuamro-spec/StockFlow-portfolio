@@ -1,15 +1,18 @@
 import { useState } from "react";
-import { Navigate, Route, Routes } from "react-router";
+import { Navigate, Route, Routes, useLocation } from "react-router";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { ConflictsPage } from "./ConflictsPage";
 import { ImportPage } from "./ImportPage";
 import { InventoryPage } from "./InventoryPage";
+import { JoinPage } from "./JoinPage";
 import { LoginPage } from "./LoginPage";
 import { NewOrderPage } from "./NewOrderPage";
 import { OrderPage } from "./OrderPage";
 import { OrdersPage } from "./OrdersPage";
 import { PendingOrderProvider } from "./pendingOrder";
+import { RegisterPage } from "./RegisterPage";
 import { useSession } from "./session";
+import { TeamPage } from "./TeamPage";
 
 export function App() {
   return (
@@ -21,24 +24,33 @@ export function App() {
 
 function Screens() {
   const { session, busy } = useSession();
+  const { pathname } = useLocation();
   // Keeps the layout on screen while switching accounts, instead of flashing the login page.
   const [wasSignedIn, setWasSignedIn] = useState(false);
   if (session && !wasSignedIn) setWasSignedIn(true);
   if (!session && !busy && wasSignedIn) setWasSignedIn(false);
 
-  if (!session && !(busy && wasSignedIn)) return <LoginPage />;
+  if (!session && !(busy && wasSignedIn)) {
+    if (pathname === "/register") return <RegisterPage />;
+    if (pathname === "/join") return <JoinPage />;
+    return <LoginPage />;
+  }
   return (
     <AppLayout>
       {session && (
         <main className="max-w-6xl p-8">
           <Routes>
             <Route path="/" element={<Navigate to="/orders" replace />} />
+            {/* Where someone is right after signing up. */}
+            <Route path="/register" element={<Navigate to="/orders" replace />} />
+            <Route path="/join" element={<Navigate to="/orders" replace />} />
             <Route path="/orders" element={<OrdersPage />} />
             <Route path="/orders/new" element={<NewOrderPage />} />
             <Route path="/orders/:id" element={<OrderPage />} />
             <Route path="/inventory" element={<InventoryPage />} />
             <Route path="/conflicts" element={<ConflictsPage />} />
             <Route path="/import" element={<ImportPage />} />
+            <Route path="/team" element={<TeamPage />} />
             <Route path="*" element={<p>Page not found.</p>} />
           </Routes>
         </main>

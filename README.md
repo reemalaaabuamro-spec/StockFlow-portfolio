@@ -60,6 +60,7 @@ erDiagram
     import_jobs ||--o{ import_errors : rejects
     organizations ||--o{ idempotency_keys : remembers
     organizations ||--o{ audit_log : records
+    organizations ||--o{ invitations : invites
 ```
 
 Also: `import_seen_skus` (duplicates within one import), `webhook_events` (replays), `payment_circuit`
@@ -76,6 +77,9 @@ docker compose up
 Open the web page at **http://127.0.0.1:5173** (not `localhost`: the API allows exactly this origin) and sign
 in with one of the demo accounts in the table below. With the demo data, the top bar can switch between the
 two companies, to show that each sees only its own data.
+
+You can also create your own company from the login page, then invite people on the **Team** page. No email
+is sent: copy the link and open it in another tab.
 
 To work on the web page with live reload (Node 24):
 
@@ -178,7 +182,8 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
 - The web page cannot list past CSV imports, because the API has no such endpoint. An import is reachable
   only by its address (`/import?job=3`).
 - No monitoring, request ids or alerts; no backup and restore practice; nothing is deployed; no HTTPS.
-- Not built: suppliers, product search, a dashboard, expiry of reservations, user management, linting in CI.
+- Not built: suppliers, product search, a dashboard, expiry of reservations, removing a member or changing
+  a role, sending invitation emails (the admin copies the link), linting in CI.
 - Payments and shipping are simulated. All data is synthetic.
 
 ## Lessons

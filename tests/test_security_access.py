@@ -14,7 +14,7 @@ from helpers import setup_shop, with_key
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.auth.models import Membership, User
+from app.auth.models import Invitation, Membership, User
 from app.auth.security import SECRET_KEY, create_token
 from app.db import engine
 from app.imports import service as imports
@@ -33,6 +33,10 @@ ORDER = lambda w: {"warehouse_id": w["warehouse"], "payment_token": "tok_ok",
 # "request" may hold json, files and headers. B's expectation: a status code, or "empty".
 POLICY = {
     ("GET", "/me"): (EVERYONE, lambda w: {}, 200),  # B gets B's own, see test_frontend_api
+    ("POST", "/invitations"): (ADMINS, lambda w: {"json": {
+        "email": "new@noor.example.com", "role": "employee", "organization_id": w["org"]}}, 422),
+    ("GET", "/invitations"): (ADMINS, lambda w: {}, "empty"),
+    ("DELETE", "/invitations/{invitation_id}"): (ADMINS, lambda w: {}, 404),
     ("POST", "/products"): (STAFF, lambda w: {"json": {**PRODUCT, "organization_id": w["org"]}}, 422),
     ("GET", "/products"): (EVERYONE, lambda w: {}, "empty"),
     ("GET", "/products/{product_id}"): (EVERYONE, lambda w: {}, 404),
@@ -57,9 +61,9 @@ POLICY = {
     ("GET", "/payment-conflicts"): (ADMINS, lambda w: {}, "empty"),
     ("POST", "/payment-conflicts/{conflict_id}/close"): (ADMINS, lambda w: {"json": {"note": "seen"}}, 404),
 }
-# No login: registration and login are public, the webhook is checked by its signature.
+# No login: registration, login and accepting an invitation are public, the webhook is checked by its signature.
 # /ready answers "ready" or "not ready" and nothing else.
-PUBLIC = {("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/webhooks/payments"), ("GET", "/ready")}
+PUBLIC = {("POST", "/invitations/accept"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/webhooks/payments"), ("GET", "/ready")}
 
 
 def endpoints() -> set[tuple[str, str]]:
@@ -94,6 +98,12 @@ def world(client, register, tmp_path, monkeypatch):
             reason="amount_mismatch", claimed_outcome="succeeded", claimed_amount=1,
         )
         db.add(conflict)
+        invitation = Invitation(
+            organization_id=org, email="pending@noor.example.com", role="employee", code_hash="0" * 64,
+            created_by=db.scalar(text("SELECT user_id FROM memberships WHERE organization_id = :o LIMIT 1"), {"o": org}),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        )
+        db.add(invitation)
         tokens = {}
         for role in EVERYONE:
             user = User(email=f"{role}2@noor.example.com", password_hash="-")
@@ -102,7 +112,8 @@ def world(client, register, tmp_path, monkeypatch):
             db.add(Membership(organization_id=org, user_id=user.id, role=role))
             tokens[role] = {"Authorization": f"Bearer {create_token(user.id, org)}"}
         db.commit()
-        ids |= {"org": org, "order": order.json()["id"], "job": job.json()["id"], "conflict": conflict.id}
+        ids |= {"org": org, "order": order.json()["id"], "job": job.json()["id"], "conflict": conflict.id,
+                "invitation": invitation.id}
     ids["tokens"] = tokens
     ids["other"] = register("Quds", "admin@quds.example.com")
     return ids
@@ -113,7 +124,8 @@ def send(client, endpoint, world, headers, own_body=False):
     method, path = endpoint
     _, request, _ = POLICY[endpoint]
     url = path.format(product_id=world["product"], warehouse_id=world["warehouse"], order_id=world["order"],
-                      job_id=world["job"], conflict_id=world["conflict"])
+                      job_id=world["job"], conflict_id=world["conflict"],
+                      invitation_id=world["invitation"])
     built = request(world)
     if own_body and "json" in built:
         built["json"] = {k: v for k, v in built["json"].items() if k != "organization_id"}

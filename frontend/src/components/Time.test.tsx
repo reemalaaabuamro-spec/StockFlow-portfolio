@@ -17,3 +17,7 @@ test("under a day says how long ago, older shows date and time", () => {
   // The clock part is in the zone of whoever runs this, so only its shape is checked.
   expect(ago("2026-12-18T17:20:00")).toMatch(/^Dec 1[89], 2026 · \d\d:\d\d$/);
 });
+
+test("a time ahead of us is shown as a date, not as just now", () => {
+  expect(ago("2026-12-23T17:40:00")).toMatch(/^Dec 2[34], 2026 · \d\d:\d\d$/);
+});

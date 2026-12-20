@@ -1,4 +1,4 @@
-import { AlertTriangle, ClipboardList, LogOut, PlusCircle, Package, Upload, Warehouse, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ClipboardList, LogOut, PlusCircle, Package, Upload, Users, Warehouse, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 import { toast } from "sonner";
@@ -13,6 +13,7 @@ const LINKS: { to: string; label: string; icon: LucideIcon; roles?: string[] }[]
   { to: "/inventory", label: "Stock", icon: Package },
   { to: "/conflicts", label: "Conflicts", icon: AlertTriangle, roles: ["admin"] },
   { to: "/import", label: "Import CSV", icon: Upload, roles: ["admin", "manager"] },
+  { to: "/team", label: "Team", icon: Users, roles: ["admin"] },
 ];
 
 export function AppLayout({ children }: { children: ReactNode }) {
@@ -50,6 +51,8 @@ function TopBar() {
   const { session, busy, login, logout } = useSession();
   // Same role in the other company. The address stays, so Noor's order page asked as Quds shows 404.
   const role = session?.me.role ?? "admin";
+  // A company someone registered has nothing to switch to. Kept while switching (no session yet).
+  const isDemoAccount = !session || DEMO_COMPANIES.some((c) => session.me.email === demoEmail(c, session.me.role));
 
   async function switchTo(company: string) {
     try {
@@ -75,7 +78,7 @@ function TopBar() {
           <p className="text-muted-foreground">Switching…</p>
         )}
       </div>
-      {showDemoAccounts && (
+      {showDemoAccounts && isDemoAccount && (
         <div className="flex gap-1 rounded-xl bg-secondary p-1" role="group" aria-label="Demo company">
           {DEMO_COMPANIES.map((company) => {
             const current = session?.me.email.endsWith(`@${company}.example.com`) ?? false;

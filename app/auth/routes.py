@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -13,6 +13,9 @@ me_router = APIRouter(tags=["auth"])
 
 
 class RegisterIn(BaseModel):
+    # "forbid": a client that sends organization_id or role is told so, not silently obeyed.
+    model_config = ConfigDict(extra="forbid")
+
     organization_name: str = Field(min_length=1, max_length=200)
     email: EmailStr
     # bcrypt accepts at most 72 bytes.

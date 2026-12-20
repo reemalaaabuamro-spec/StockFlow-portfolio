@@ -8,5 +8,5 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // One fixed address: the API allows exactly this origin (FRONTEND_ORIGIN).
   server: { host: "127.0.0.1", port: 5173, strictPort: true },
-  test: { environment: "jsdom", env: { VITE_DEMO_ACCOUNTS: "true" } },
+  test: { environment: "jsdom", env: { VITE_DEMO_ACCOUNTS: "true" }, testTimeout: 15_000 }, // some take 7 s on a laptop
 });

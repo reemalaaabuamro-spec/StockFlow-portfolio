@@ -1,0 +1,151 @@
+"""Joining an existing company. An admin invites one email address with one role; the person
+who has the code and that address makes their account, once, within three days.
+
+There is no email sending: the admin gets the code once and passes it on.
+"""
+
+import hashlib
+import secrets
+from datetime import timedelta
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.auth.models import Invitation, Membership, User
+from app.auth.routes import TokenOut
+from app.auth.security import create_token, hash_password, require_role
+from app.db import get_db
+
+router = APIRouter(prefix="/invitations", tags=["invitations"])
+
+VALID_FOR = timedelta(days=3)
+
+
+def code_hash(code: str) -> str:
+    # A plain hash is enough: the code is 256 random bits, so it cannot be guessed from the hash.
+    return hashlib.sha256(code.encode()).hexdigest()
+
+
+def still_open():
+    """SQL conditions of an invitation that can be used now."""
+    return Invitation.used_at.is_(None), Invitation.revoked_at.is_(None), Invitation.expires_at > func.now()
+
+
+class InviteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    role: Literal["admin", "manager", "employee"]
+
+
+class AcceptIn(BaseModel):
+    # No role and no company here: both come from the invitation.
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(min_length=1, max_length=100)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=72, pattern=r"^[ -~]+$")
+
+
+def view(invitation: Invitation) -> dict:
+    return {
+        "id": invitation.id,
+        "email": invitation.email,
+        "role": invitation.role,
+        "created_at": invitation.created_at,
+        "expires_at": invitation.expires_at,
+    }
+
+
+@router.post("", status_code=201)
+def invite(
+    data: InviteIn,
+    membership: Membership = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    email = data.email.lower()
+    if db.scalar(select(User.id).where(User.email == email)) is not None:
+        raise HTTPException(409, "Email already registered")  # one email, one company
+    organization_id = membership.organization_id
+    # A new invitation replaces the open ones for this address: an old link stops working.
+    db.execute(
+        update(Invitation)
+        .where(Invitation.organization_id == organization_id, Invitation.email == email, *still_open())
+        .values(revoked_at=func.now())
+    )
+    code = secrets.token_urlsafe(32)
+    invitation = Invitation(
+        organization_id=organization_id,
+        email=email,
+        role=data.role,
+        code_hash=code_hash(code),
+        created_by=membership.user_id,
+        expires_at=func.now() + VALID_FOR,
+    )
+    db.add(invitation)
+    db.commit()
+    return {**view(invitation), "code": code}  # the only time the code is shown
+
+
+@router.get("")
+def list_invitations(
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    membership: Membership = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    """The open ones: not used, not revoked, not expired."""
+    rows = db.scalars(
+        select(Invitation)
+        .where(Invitation.organization_id == membership.organization_id, *still_open())
+        .order_by(Invitation.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return [view(row) for row in rows]
+
+
+@router.delete("/{invitation_id}", status_code=204)
+def revoke(
+    invitation_id: int,
+    membership: Membership = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    mine = (Invitation.id == invitation_id, Invitation.organization_id == membership.organization_id)
+    if db.scalar(select(Invitation.id).where(*mine)) is None:
+        raise HTTPException(404, "Invitation not found")
+    # Conditional, so that a revoke and an accept at the same moment cannot both succeed.
+    revoked = db.execute(update(Invitation).where(*mine, *still_open()).values(revoked_at=func.now()))
+    if revoked.rowcount == 0:
+        raise HTTPException(409, "The invitation is no longer open")
+    db.commit()
+
+
+@router.post("/accept", response_model=TokenOut, status_code=201)
+def accept(data: AcceptIn, db: Session = Depends(get_db)):
+    email = data.email.lower()
+    password_hash = hash_password(data.password)  # slow on purpose: done before any row is locked
+    # Check and mark in one statement. A second accept waits for the row, then no longer matches.
+    taken = db.execute(
+        update(Invitation)
+        .where(Invitation.code_hash == code_hash(data.code), Invitation.email == email, *still_open())
+        .values(used_at=func.now())
+        .returning(Invitation.organization_id, Invitation.role)
+    ).first()
+    if taken is None:
+        # One answer for unknown, used, expired, revoked and another address.
+        raise HTTPException(404, "This invitation is not valid for this email address")
+    user = User(email=email, password_hash=password_hash)
+    try:
+        db.add(user)
+        db.flush()
+        db.add(Membership(organization_id=taken.organization_id, user_id=user.id, role=taken.role))
+        db.commit()  # the invitation is used only if the account exists
+    except IntegrityError:
+        db.rollback()  # also gives the invitation back
+        raise HTTPException(409, "Email already registered")
+    return TokenOut(access_token=create_token(user.id, taken.organization_id))

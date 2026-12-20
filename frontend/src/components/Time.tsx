@@ -13,6 +13,7 @@ const EXACT = new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "
 /** "Dec 20, 2026 · 19:20", or how long ago when that is less than a day. In the browser's time zone. */
 export function formatTime(date: Date, now: Date) {
   const minutes = Math.floor((now.getTime() - date.getTime()) / 60_000);
+  if (minutes < -5) return `${DAY.format(date)} · ${CLOCK.format(date)}`; // ahead: e.g. an expiry
   if (minutes < 1) return "just now"; // also a browser clock slightly behind the server
   if (minutes < 60) return `${minutes} min ago`;
   if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
