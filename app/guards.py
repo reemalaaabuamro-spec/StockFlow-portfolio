@@ -1,7 +1,10 @@
 """Protection that applies to every request, before any endpoint runs."""
 
+import os
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DataError
 
@@ -52,7 +55,25 @@ def bad_value(request: Request, error: DataError):
     return JSONResponse({"detail": "Invalid characters or a value out of range"}, status_code=422)
 
 
+def allow_frontend(app: FastAPI, origin: str):
+    """Lets a browser page from this one origin read our answers. Without an origin no page from
+    elsewhere can. This is not access control: every request still needs its token."""
+    if not origin:
+        return
+    if "*" in origin:
+        raise RuntimeError("FRONTEND_ORIGIN must be one exact origin, not a wildcard")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[origin],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+        expose_headers=["Retry-After", "Idempotent-Replayed"],
+    )
+
+
 def protect(app: FastAPI):
     app.add_middleware(BodyLimit)
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.add_exception_handler(DataError, bad_value)
+    # Added last = runs first, so that refusals such as 413 are readable by the page too.
+    allow_frontend(app, os.environ.get("FRONTEND_ORIGIN", ""))

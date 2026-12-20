@@ -5,10 +5,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.models import Membership, Organization, User
-from app.auth.security import check_password, create_token, hash_password
+from app.auth.security import check_password, create_token, current_membership, hash_password
 from app.db import get_db
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+me_router = APIRouter(tags=["auth"])
 
 
 class RegisterIn(BaseModel):
@@ -57,3 +58,15 @@ def login(data: LoginIn, db: Session = Depends(get_db)):
     if membership is None:
         raise HTTPException(401, "Wrong email or password")
     return TokenOut(access_token=create_token(user.id, membership.organization_id))
+
+
+@me_router.get("/me")
+def me(membership: Membership = Depends(current_membership), db: Session = Depends(get_db)):
+    """Who the token belongs to. The frontend uses the role only to decide what to show:
+    every endpoint checks it again."""
+    organization = db.get(Organization, membership.organization_id)
+    return {
+        "email": db.get(User, membership.user_id).email,
+        "role": membership.role,
+        "organization": {"id": organization.id, "name": organization.name},
+    }

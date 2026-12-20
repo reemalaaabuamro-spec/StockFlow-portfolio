@@ -32,12 +32,15 @@ ORDER = lambda w: {"warehouse_id": w["warehouse"], "payment_token": "tok_ok",
 # (method, path): (roles, request built from company A's ids, what company B must get with it)
 # "request" may hold json, files and headers. B's expectation: a status code, or "empty".
 POLICY = {
+    ("GET", "/me"): (EVERYONE, lambda w: {}, 200),  # B gets B's own, see test_frontend_api
     ("POST", "/products"): (STAFF, lambda w: {"json": {**PRODUCT, "organization_id": w["org"]}}, 422),
     ("GET", "/products"): (EVERYONE, lambda w: {}, "empty"),
     ("GET", "/products/{product_id}"): (EVERYONE, lambda w: {}, 404),
     ("PUT", "/products/{product_id}"): (STAFF, lambda w: {"json": PRODUCT}, 404),
     ("DELETE", "/products/{product_id}"): (ADMINS, lambda w: {}, 404),
     ("POST", "/warehouses"): (STAFF, lambda w: {"json": {"name": "New", "organization_id": w["org"]}}, 422),
+    ("GET", "/warehouses"): (EVERYONE, lambda w: {}, "empty"),
+    ("GET", "/warehouses/{warehouse_id}/stock"): (EVERYONE, lambda w: {}, 404),
     ("POST", "/warehouses/{warehouse_id}/receive"): (
         STAFF, lambda w: {"json": {"product_id": w["product"], "quantity": 5}}, 404),
     ("POST", "/orders"): (EVERYONE, lambda w: {"json": ORDER(w), "headers": with_key({})}, 404),

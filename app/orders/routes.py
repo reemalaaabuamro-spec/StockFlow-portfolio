@@ -199,6 +199,8 @@ def order_view(db: Session, order: Order) -> dict:
         "id": order.id,
         "warehouse_id": order.warehouse_id,
         "status": order.status,
+        "total_amount": str(order.total_amount),
+        "created_at": order.created_at,
         "tracking_number": db.scalar(select(Shipment.tracking_number).where(Shipment.order_id == order.id)),
         "items": [
             {

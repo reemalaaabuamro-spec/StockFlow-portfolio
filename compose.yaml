@@ -17,6 +17,7 @@ x-app: &app
     PAYMENT_PROVIDER_URL: http://fake-provider:8100
     SHIPPING_PROVIDER_URL: http://fake-provider:8100
     IMPORT_DIR: /data/imports
+    FRONTEND_ORIGIN: ${STOCKFLOW_FRONTEND_ORIGIN:-http://127.0.0.1:5173}
 
 x-worker: &worker
   <<: *app

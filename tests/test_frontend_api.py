@@ -1,0 +1,79 @@
+"""What the frontend needs from the API: who am I, warehouses and stock, order totals, CORS."""
+
+import pytest
+from fastapi import FastAPI
+from helpers import setup_shop, with_key
+
+from app.guards import allow_frontend
+
+ORIGIN = "http://127.0.0.1:5173"
+
+
+def test_me_names_the_company_of_the_token(client, register):
+    noor = register("Noor", "admin@noor.example.com")
+    quds = register("Quds", "admin@quds.example.com")
+    for headers, name in ((noor, "Noor"), (quds, "Quds")):
+        body = client.get("/me", headers=headers).json()
+        assert body["organization"]["name"] == name
+        assert body["email"] == f"admin@{name.lower()}.example.com"
+        assert body["role"] == "admin"
+        assert set(body) == {"email", "role", "organization"}
+
+
+def test_stock_is_per_warehouse_and_lists_products_without_any(client, register):
+    admin = register("Noor", "admin@noor.example.com")
+    main, products = setup_shop(client, admin, {"A-1": 5, "A-2": 7})
+    empty = client.post("/warehouses", json={"name": "Empty"}, headers=admin).json()["id"]
+    client.delete(f"/products/{products['A-2']}", headers=admin)
+
+    def quantities(warehouse):
+        rows = client.get(f"/warehouses/{warehouse}/stock", headers=admin).json()
+        return {row["sku"]: row["quantity"] for row in rows}
+
+    assert quantities(main) == {"A-1": 5}  # the deleted product is gone
+    assert quantities(empty) == {"A-1": 0}
+    assert [w["name"] for w in client.get("/warehouses", headers=admin).json()] == ["Main", "Empty"]
+
+
+def test_order_detail_has_total_and_time(client, register):
+    admin = register("Noor", "admin@noor.example.com")
+    warehouse, products = setup_shop(client, admin, {"A-1": 5})
+    body = {"warehouse_id": warehouse, "payment_token": "tok_ok",
+            "items": [{"product_id": products["A-1"], "quantity": 2}]}
+    order = client.post("/orders", json=body, headers=with_key(admin)).json()
+    detail = client.get(f"/orders/{order['id']}", headers=admin).json()
+    assert detail["total_amount"] == "20.00"
+    assert detail["created_at"]
+
+
+def preflight(client, origin):
+    return client.options("/orders", headers={
+        "Origin": origin,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "authorization,content-type,idempotency-key",
+    })
+
+
+def test_only_the_frontend_origin_is_allowed(client):
+    allowed = preflight(client, ORIGIN)
+    assert allowed.status_code == 200
+    assert allowed.headers["access-control-allow-origin"] == ORIGIN
+    for origin in ("http://evil.example.com", "http://localhost:5173", "null"):
+        refused = preflight(client, origin)
+        assert "access-control-allow-origin" not in refused.headers, origin
+
+
+def test_the_page_can_read_refusals_and_the_retry_headers(client):
+    for response in (
+        client.get("/orders", headers={"Origin": ORIGIN}),  # 401
+        client.post("/orders", headers={"Origin": ORIGIN}, content=b"x" * (1024 * 1024 + 1)),  # 413
+    ):
+        assert response.status_code in (401, 413)
+        assert response.headers["access-control-allow-origin"] == ORIGIN
+        assert "Retry-After" in response.headers["access-control-expose-headers"]
+        assert "Idempotent-Replayed" in response.headers["access-control-expose-headers"]
+
+
+def test_a_wildcard_origin_is_refused():
+    with pytest.raises(RuntimeError):
+        allow_frontend(FastAPI(), "*")

@@ -12,6 +12,7 @@ test failed every time.
 | Company B reads, changes or deletes company A's data by id | the company of the token is in every query | `::test_another_company_cannot_reach_it` (every endpoint; all of A's rows compared) |
 | B mixes its warehouse with A's product in an order or a receipt | both are looked up within the company; composite foreign keys | `::test_an_order_cannot_mix_two_companies` |
 | Forged, unsigned or expired token; token for another company | signature, expiry, membership read from the database | `::test_forged_and_stale_tokens_are_refused` |
+| A web page on another origin reads answers in the browser | CORS allows the one `FRONTEND_ORIGIN`, never `*` | `test_frontend_api.py::test_only_the_frontend_origin_is_allowed` |
 | Fake payment webhook | HMAC over timestamp and body | `::test_the_webhook_refuses_an_unsigned_call`, `test_webhooks.py` |
 
 ## Input

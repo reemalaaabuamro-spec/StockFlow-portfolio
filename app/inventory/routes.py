@@ -1,15 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.models import Membership
-from app.auth.security import require_role
+from app.auth.security import current_membership, require_role
 from app.catalog.models import Product
 from app.db import get_db
 from app.inventory import service
-from app.inventory.models import Warehouse
+from app.inventory.models import Stock, Warehouse
 
 router = APIRouter(prefix="/warehouses", tags=["inventory"])
 
@@ -25,6 +25,52 @@ class ReceiveIn(BaseModel):
 
     product_id: int
     quantity: int = Field(gt=0, le=1_000_000)
+
+
+@router.get("")
+def list_warehouses(
+    limit: int = Query(100, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    membership: Membership = Depends(current_membership),
+    db: Session = Depends(get_db),
+):
+    rows = db.execute(
+        select(Warehouse.id, Warehouse.name)
+        .where(Warehouse.organization_id == membership.organization_id)
+        .order_by(Warehouse.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return [dict(row._mapping) for row in rows]
+
+
+@router.get("/{warehouse_id}/stock")
+def list_stock(
+    warehouse_id: int,
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    membership: Membership = Depends(current_membership),
+    db: Session = Depends(get_db),
+):
+    """Every live product of the company with its quantity here; 0 if it was never received."""
+    org_id = membership.organization_id
+    found = db.scalar(
+        select(Warehouse.id).where(Warehouse.id == warehouse_id, Warehouse.organization_id == org_id)
+    )
+    if found is None:
+        raise HTTPException(404, "Warehouse not found")
+    rows = db.execute(
+        select(Product.id, Product.sku, Product.name, Product.price, func.coalesce(Stock.quantity, 0))
+        .outerjoin(Stock, (Stock.product_id == Product.id) & (Stock.warehouse_id == warehouse_id))
+        .where(Product.organization_id == org_id, Product.deleted_at.is_(None))
+        .order_by(Product.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return [
+        {"product_id": product_id, "sku": sku, "name": name, "price": str(price), "quantity": quantity}
+        for product_id, sku, name, price, quantity in rows
+    ]
 
 
 @router.post("", status_code=201)
