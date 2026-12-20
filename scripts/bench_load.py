@@ -28,10 +28,10 @@ import psutil
 FULL_CPU = 95  # mean % over a step
 
 
-def run_step(base: str, users: int, seconds: int, env: dict, folder: Path) -> dict:
+def run_step(base: str, users: int, seconds: int, env: dict, folder: Path, app_dir: str = ".") -> dict:
     prefix = folder / f"u{users}_{time.time_ns()}"
     locust = subprocess.Popen(
-        [sys.executable, "-m", "locust", "-f", "scripts/locustfile.py", "--headless", "--host", base,
+        [sys.executable, "-m", "locust", "-f", str(Path(app_dir) / "scripts/locustfile.py"), "--headless", "--host", base,
          "-u", str(users), "-r", str(users), "--reset-stats", "-t", f"{seconds}s", "--csv", str(prefix),
          "--only-summary", "--loglevel", "WARNING"],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -50,11 +50,14 @@ def run_step(base: str, users: int, seconds: int, env: dict, folder: Path) -> di
     with open(f"{prefix}_stats.csv", newline="") as file:
         rows = {r["Name"]: r for r in csv.DictReader(file)}
     total = rows.pop("Aggregated")
+    with open(f"{prefix}_failures.csv", newline="") as file:
+        failures = [(r["Name"], r["Error"], int(r["Occurrences"])) for r in csv.DictReader(file)]
     return {
         "users": users,
         "cases": {n: (int(r["Request Count"]), int(r["50%"]), int(r["95%"])) for n, r in rows.items()},
         "rps": float(total["Requests/s"]),
         "errors": int(total["Failure Count"]),
+        "failures": failures,
         "cpu": statistics.mean(cpu),
         "cpu_full_share": sum(c >= 99 for c in cpu) / len(cpu),
         "ram": min(ram),
@@ -90,10 +93,14 @@ def report(label: str, stress: bool, seconds: int, results: list[tuple[int, dict
         for run, r in results
         for name, (count, p50, p95) in sorted(r["cases"].items())
     ]
+    failed = [f"| {run} | {r['users']} | {name} | {' '.join(error.split()).replace('|', '/')} | {count} |"
+              for run, r in results for name, error, count in r["failures"]]
+    if failed:
+        lines += ["", "## Errors", "", "| run | users | case | error | times |", "|---|---|---|---|---|", *failed]
     return "\n".join(lines) + "\n"
 
 
-def main(label: str, stress: bool, seconds: int, runs: int, steps: list[int]):
+def main(label: str, stress: bool, seconds: int, runs: int, steps: list[int], app_dir: str):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -103,9 +110,10 @@ def main(label: str, stress: bool, seconds: int, runs: int, steps: list[int]):
     env["BENCH_FAR_CURSOR"] = cursor_after(1, 400_000)
     if stress:
         env["BENCH_NO_WAIT"] = "1"
+    log = tempfile.TemporaryFile("w+", errors="replace")  # the server's side of any error
     server = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "scripts.bench_app:app", "--port", str(port),
-         "--log-level", "warning", "--no-access-log"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+         "--log-level", "warning", "--no-access-log"], stdout=log, stderr=log, cwd=app_dir,
     )
     target = Path("docs/perf") / f"{label}-{'stress' if stress else 'load'}.md"
     results: list[tuple[int, dict]] = []
@@ -117,10 +125,10 @@ def main(label: str, stress: bool, seconds: int, runs: int, steps: list[int]):
             except httpx.HTTPError:
                 time.sleep(0.1)
         with tempfile.TemporaryDirectory() as folder:
-            run_step(base, 3, 20, env, Path(folder))  # warm-up, not reported
+            run_step(base, 3, 20, env, Path(folder), app_dir)  # warm-up, not reported
             for run in range(1, runs + 1):
                 for users in steps:
-                    result = run_step(base, users, seconds, env, Path(folder))
+                    result = run_step(base, users, seconds, env, Path(folder), app_dir)
                     results.append((run, result))
                     target.write_text(report(label, stress, seconds, results), encoding="utf-8")
                     worst = max((p95 for _, _, p95 in result["cases"].values()), default=0)
@@ -131,6 +139,10 @@ def main(label: str, stress: bool, seconds: int, runs: int, steps: list[int]):
     finally:
         server.kill()
         server.wait()
+    if any(r["errors"] for _, r in results):
+        log.seek(0)
+        with target.open("a", encoding="utf-8") as file:
+            file.write("\n## Server output (last 40 lines)\n\n```\n" + "".join(log.readlines()[-40:]) + "```\n")
     print(f"written: {target}")
 
 
@@ -141,6 +153,7 @@ if __name__ == "__main__":
     parser.add_argument("--seconds", type=int)
     parser.add_argument("--runs", type=int)
     parser.add_argument("--users", type=int, nargs="+", default=[1, 5, 10, 20])
+    parser.add_argument("--app-dir", default=".", help="another checkout: its application and locustfile")
     args = parser.parse_args()
     main(args.label, args.stress, args.seconds or (45 if args.stress else 120),
-         args.runs or (1 if args.stress else 3), args.users)
+         args.runs or (1 if args.stress else 3), args.users, args.app_dir)
