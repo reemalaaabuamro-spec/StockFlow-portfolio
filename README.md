@@ -183,6 +183,10 @@ I built this with Claude Code as a mentor and pair programmer. Claude wrote most
 and the measurement scripts. For the major parts it explained the problem first, I proposed a design,
 it challenged the design, and we implemented what we agreed on.
 
+I also used Claude in a separate chat to learn concepts I had not met before and to prepare my answers
+to design questions. Many of my proposals took shape in those conversations, so the reasoning is mine
+to defend, but it was not formed alone.
+
 Some decisions from that process:
 
 - **Soft delete for products**, so an old order keeps its product, with SKUs unique only among live
@@ -193,7 +197,8 @@ Some decisions from that process:
 - **A partial index** for the rare statuses, chosen over a composite one after measuring both. I had
   suspected that either would cost the HOT updates, and both did
   ([ADR 0011](docs/adr/0011-status-filter-index.md)).
-- **A separate circuit breaker for shipping**, so that a shipping outage does not stop sales
+- **A shipping outage must not stop sales.** A paid order waits for shipping instead of failing. Claude
+  pointed out that sharing the payment circuit breaker would break this rule, so shipping got its own
   ([ADR 0009](docs/adr/0009-shipping.md)).
 
 Mistakes we found, in code that had passed its tests or looked right:
