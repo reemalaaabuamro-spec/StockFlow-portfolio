@@ -25,7 +25,7 @@ def test_me_names_the_company_of_the_token(client, register):
         assert body["organization"]["name"] == name
         assert body["email"] == f"admin@{name.lower()}.example.com"
         assert body["role"] == "admin"
-        assert set(body) == {"email", "name", "role", "organization"}
+        assert set(body) == {"id", "email", "name", "role", "organization"}
         assert body["name"] == name
 
 

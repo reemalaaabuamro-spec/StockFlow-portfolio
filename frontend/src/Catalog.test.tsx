@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
-import { QUIET_DASHBOARD, signIn } from "./testing";
+import { QUIET_DASHBOARD, signIn, stubApi } from "./testing";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const ACME = { id: 7, name: "Acme Parts", email: "orders@acme.example.com", phone: null };
@@ -29,12 +29,12 @@ beforeEach(() => {
     { id: 1, sku: "OLD-1", name: "Hammer", price: "9.00", supplier: OLD },
     { id: 2, sku: "PLN-1", name: "Plane", price: "20.00", supplier: null },
   ];
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+  stubApi(async (url: string, init: RequestInit, account) => {
     const { pathname } = new URL(url);
     const method = init.method ?? "GET";
     const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
     if (pathname === "/auth/login") return json({ access_token: "t" });
-    if (pathname === "/me") return json({ name: "Reem Abu Amro", email: "x@noor.example.com", role, organization: { id: 1, name: "Noor" } });
+    if (pathname === "/me") return json({ id: 1, name: "Reem Abu Amro", email: "x@noor.example.com", role, organization: { id: 1, name: "Noor" } });
     if (pathname === "/dashboard") return json(QUIET_DASHBOARD);
     if (method !== "GET") {
       sent.push({ method, path: pathname, body });

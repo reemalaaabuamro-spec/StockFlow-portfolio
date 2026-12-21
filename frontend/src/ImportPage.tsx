@@ -98,7 +98,7 @@ function JobStatus({ id }: { id: number }) {
 
   async function download() {
     try {
-      // A plain link could not send the token, so the file is fetched and then saved.
+      // A plain link would send the cookie but not X-Expected-User (refused), so the file is fetched and then saved.
       const blob = await api<Blob>(`/imports/${id}/errors.csv`, { blob: true });
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);

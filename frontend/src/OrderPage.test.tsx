@@ -7,7 +7,7 @@ import { App } from "./App";
 import { steps, type Timeline } from "./OrderStepper";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
-import { QUIET_DASHBOARD, signIn } from "./testing";
+import { QUIET_DASHBOARD, signIn, stubApi } from "./testing";
 
 const json = (body: unknown) => new Response(JSON.stringify(body));
 const at = "2026-12-20T10:00:00";
@@ -24,10 +24,10 @@ let asked: number;
 
 beforeEach(() => {
   asked = 0;
-  vi.stubGlobal("fetch", async (url: string) => {
+  stubApi(async (url: string) => {
     const { pathname } = new URL(url);
     if (pathname === "/auth/login") return json({ access_token: "t" });
-    if (pathname === "/me") return json({ name: "Reem Abu Amro", email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
+    if (pathname === "/me") return json({ id: 1, name: "Reem Abu Amro", email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
     if (pathname === "/dashboard") return json(QUIET_DASHBOARD);
     asked += 1;
     return json({ ...answers[Math.min(asked, answers.length) - 1], id: 7, items: [], total_amount: "1.00", tracking_number: null });

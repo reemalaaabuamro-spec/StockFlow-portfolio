@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
-import { QUIET_DASHBOARD, signIn } from "./testing";
+import { QUIET_DASHBOARD, signIn, stubApi } from "./testing";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const move = (id: number, change: number, reason: string, order_id: number | null = null) => ({
@@ -17,10 +17,10 @@ let asked: string[]; // query strings of GET /stock-movements
 
 beforeEach(() => {
   asked = [];
-  vi.stubGlobal("fetch", async (url: string) => {
+  stubApi(async (url: string) => {
     const { pathname, search, searchParams } = new URL(url);
     if (pathname === "/auth/login") return json({ access_token: "t" });
-    if (pathname === "/me") return json({ name: "Reem Abu Amro", email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
+    if (pathname === "/me") return json({ id: 1, name: "Reem Abu Amro", email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
     if (pathname === "/dashboard") return json(QUIET_DASHBOARD);
     if (pathname === "/warehouses") return json([{ id: 2, name: "Main" }]);
     if (pathname === "/warehouses/2/stock") {
@@ -40,7 +40,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function open(address: string) {
+/** again: the page is opened once more in the same browser, so its cookie is still there and no login is needed. */
+async function open(address: string, { again = false } = {}) {
   const user = userEvent.setup();
   render(
     <QueryClientProvider client={createQueryClient()}>
@@ -51,7 +52,7 @@ async function open(address: string) {
       </SessionProvider>
     </QueryClientProvider>,
   );
-  await signIn(user);
+  if (!again) await signIn(user);
   return user;
 }
 
@@ -86,7 +87,7 @@ test("the server needs exactly one filter, so with none or both nothing is asked
   await open("/movements");
   await screen.findByText("Choose what to look at");
   cleanup();
-  await open("/movements?product=5&warehouse=2");
+  await open("/movements?product=5&warehouse=2", { again: true });
   await screen.findByText("Choose what to look at");
   expect(asked).toEqual([]);
 });

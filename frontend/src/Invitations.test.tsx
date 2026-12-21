@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
-import { signIn } from "./testing";
+import { signIn, stubApi } from "./testing";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const invitation = {
@@ -23,7 +23,7 @@ let open: (typeof invitation)[];
 beforeEach(() => {
   sent = [];
   open = [];
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+  stubApi(async (url: string, init: RequestInit, account) => {
     const { pathname } = new URL(url);
     const method = init.method ?? "GET";
     const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
@@ -31,7 +31,7 @@ beforeEach(() => {
     if (pathname === "/auth/register") return json({ detail: "Check your email to confirm the address." }, 202);
     if (pathname === "/auth/resend-confirmation") return json({ detail: "If this address is waiting for confirmation, an email is on its way." }, 202);
     if (["/auth/login", "/invitations/accept"].includes(pathname)) return json({ access_token: "t" }, 201);
-    if (pathname === "/me") return json({ name: "Reem Abu Amro", email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
+    if (pathname === "/me") return json({ id: 1, name: "Reem Abu Amro", email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
     if (pathname === "/invitations" && method === "POST") {
       open = [invitation];
       return json({ ...invitation, code: "the-secret-code", emailed: true }, 201);
@@ -68,7 +68,7 @@ const posted = (path: string) => sent.find((r) => r.method === "POST" && r.path 
 
 test("registering asks to check the email and does not sign in; the email can be sent again", async () => {
   const user = start("/");
-  await user.click(screen.getByRole("link", { name: "Create your company" }));
+  await user.click(await screen.findByRole("link", { name: "Create your company" }));
   await user.type(screen.getByLabelText("Company name"), "Noor");
   await user.type(screen.getByLabelText("Your name"), "Reem");
   await user.type(screen.getByLabelText("Email"), "admin@noor.example.com");
@@ -87,7 +87,7 @@ test("registering asks to check the email and does not sign in; the email can be
 
 test("an invitation link sends its code with the address and password, and nothing else", async () => {
   const user = start("/join#code=the-secret-code");
-  await user.type(screen.getByLabelText("Your name"), "Sami");
+  await user.type(await screen.findByLabelText("Your name"), "Sami");
   await user.type(screen.getByLabelText("Email"), "sami@noor.example.com");
   await user.type(screen.getByLabelText("Password"), "test-pass-123");
   await user.click(screen.getByRole("button", { name: "Join" }));
@@ -96,9 +96,9 @@ test("an invitation link sends its code with the address and password, and nothi
   expect(posted("/invitations/accept")).toEqual({ code: "the-secret-code", name: "Sami", email: "sami@noor.example.com", password: "test-pass-123" });
 });
 
-test("a link without a code offers no form", () => {
+test("a link without a code offers no form", async () => {
   start("/join");
-  expect(screen.getByText(/has no invitation code/)).toBeTruthy();
+  expect(await screen.findByText(/has no invitation code/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Join" })).toBeNull();
 });
 

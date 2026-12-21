@@ -1,4 +1,6 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from typing import Literal
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
@@ -10,7 +12,8 @@ from app.auth.confirmation import (
 )
 from app.auth.models import Membership, Organization, User
 from app.auth.security import (
-    PersonName, check_password, code_hash, create_token, current_membership, hash_password,
+    PersonName, SESSION_COOKIE, check_password, clear_session_cookie, code_hash, create_token, from_our_page,
+    hash_password, session_kind, session_owner, set_session_cookie,
 )
 from app.db import get_db
 
@@ -36,8 +39,21 @@ class LoginIn(BaseModel):
 
 
 class TokenOut(BaseModel):
+    """For a program: the token, to send as "Authorization: Bearer ...". Our page gets CookieOut instead."""
     access_token: str
-    token_type: str = "bearer"
+    token_type: Literal["bearer"] = "bearer"
+
+
+class CookieOut(BaseModel):
+    """For our page: the session is in an HttpOnly cookie, and the body holds no token (ADR 0019)."""
+    token_type: Literal["cookie"] = "cookie"
+
+
+def hand_out(kind: str, response: Response, token: str) -> TokenOut | CookieOut:
+    if kind == "cookie":
+        set_session_cookie(response, token)
+        return CookieOut()
+    return TokenOut(access_token=token)
 
 
 @router.post("/register", status_code=202)
@@ -87,8 +103,9 @@ def forget_unconfirmed(db: Session, user: User) -> None:
     db.flush()
 
 
-@router.post("/login", response_model=TokenOut)
-def login(data: LoginIn, db: Session = Depends(get_db)):
+@router.post("/login", response_model=TokenOut | CookieOut)
+def login(data: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    kind = session_kind(request)
     user = db.scalar(select(User).where(User.email == data.email.lower()))
     if user is None or not check_password(data.password, user.password_hash):
         raise HTTPException(401, "Wrong email or password")
@@ -103,16 +120,26 @@ def login(data: LoginIn, db: Session = Depends(get_db)):
     )
     if membership is None:
         raise HTTPException(401, "Wrong email or password")
-    return TokenOut(access_token=create_token(user.id, membership.organization_id))
+    return hand_out(kind, response, create_token(user.id, membership.organization_id))
+
+
+@router.post("/logout", status_code=204)
+def logout(request: Request, response: Response):
+    """Ends the session of this browser: only the server can remove an HttpOnly cookie. The token itself stays valid
+    until it expires (at most an hour), as a Bearer token always did: a known limit (ADR 0019)."""
+    if SESSION_COOKIE in request.cookies and not from_our_page(request):
+        raise HTTPException(403, "This request did not come from the StockFlow page")
+    clear_session_cookie(response)
 
 
 @me_router.get("/me")
-def me(membership: Membership = Depends(current_membership), db: Session = Depends(get_db)):
-    """Who the token belongs to. The frontend uses the role only to decide what to show:
+def me(membership: Membership = Depends(session_owner), db: Session = Depends(get_db)):
+    """Who the token or cookie belongs to. The page sends the id back as X-Expected-User. The frontend uses the role only to decide what to show:
     every endpoint checks it again."""
     organization = db.get(Organization, membership.organization_id)
     user = db.get(User, membership.user_id)
     return {
+        "id": user.id,
         "email": user.email,
         "name": user.name,
         "role": membership.role,

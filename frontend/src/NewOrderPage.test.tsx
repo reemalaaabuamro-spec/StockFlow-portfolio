@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
-import { QUIET_DASHBOARD, signIn } from "./testing";
+import { QUIET_DASHBOARD, signIn, stubApi } from "./testing";
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers });
@@ -22,13 +22,13 @@ beforeEach(() => {
   posts = [];
   hold = false;
   release = null;
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+  stubApi(async (url: string, init: RequestInit, account) => {
     const { pathname } = new URL(url);
     if (pathname === "/auth/login") return json({ access_token: JSON.parse(init.body as string).email.split("@")[1].split(".")[0] });
     const headers = init.headers as Record<string, string>;
-    const company = headers.Authorization.split(" ")[1];
+    const company = account!.split("@")[1].split(".")[0]; // whose the cookie is
     if (pathname === "/me") {
-      return json({ name: "Reem Abu Amro", email: `admin@${company}.example.com`, role: "admin", organization: { id: company === "noor" ? 1 : 2, name: company } });
+      return json({ id: company === "noor" ? 1 : 2, name: "Reem Abu Amro", email: `admin@${company}.example.com`, role: "admin", organization: { id: company === "noor" ? 1 : 2, name: company } });
     }
     if (pathname === "/dashboard") return json(QUIET_DASHBOARD);
     if (pathname === "/warehouses") return json([{ id: 1, name: "Main" }]);

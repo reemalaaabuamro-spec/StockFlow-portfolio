@@ -87,7 +87,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenOut"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TokenOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CookieOut"
+                    }
+                  ],
+                  "title": "Response Login Auth Login Post"
                 }
               }
             }
@@ -105,13 +113,28 @@
         }
       }
     },
+    "/auth/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Logout",
+        "description": "Ends the session of this browser: only the server can remove an HttpOnly cookie. The token itself stays valid\nuntil it expires (at most an hour), as a Bearer token always did: a known limit (ADR 0019).",
+        "operationId": "logout_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
     "/me": {
       "get": {
         "tags": [
           "auth"
         ],
         "summary": "Me",
-        "description": "Who the token belongs to. The frontend uses the role only to decide what to show:\nevery endpoint checks it again.",
+        "description": "Who the token or cookie belongs to. The page sends the id back as X-Expected-User. The frontend uses the role only to decide what to show:\nevery endpoint checks it again.",
         "operationId": "me_me_get",
         "responses": {
           "200": {
@@ -368,7 +391,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenOut"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TokenOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CookieOut"
+                    }
+                  ],
+                  "title": "Response Accept Invitations Accept Post"
                 }
               }
             }
@@ -2030,6 +2061,19 @@
         ],
         "title": "ConfirmIn"
       },
+      "CookieOut": {
+        "properties": {
+          "token_type": {
+            "type": "string",
+            "const": "cookie",
+            "title": "Token Type",
+            "default": "cookie"
+          }
+        },
+        "type": "object",
+        "title": "CookieOut",
+        "description": "For our page: the session is in an HttpOnly cookie, and the body holds no token (ADR 0019)."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2449,6 +2493,7 @@
           },
           "token_type": {
             "type": "string",
+            "const": "bearer",
             "title": "Token Type",
             "default": "bearer"
           }
@@ -2457,7 +2502,8 @@
         "required": [
           "access_token"
         ],
-        "title": "TokenOut"
+        "title": "TokenOut",
+        "description": "For a program: the token, to send as \"Authorization: Bearer ...\". Our page gets CookieOut instead."
       },
       "ValidationError": {
         "properties": {

@@ -1,7 +1,7 @@
 # Security: risks and the test that covers each
 
-Date: 2026-12-20. Tests are in `tests/`. Each protection was removed in turn (25 mutations) and a
-test failed every time.
+Date: 2026-12-20. Tests are in `tests/`. Each protection was removed in turn (25 mutations, then 23 more for the
+session cookie: 14 on the server, 9 on the page) and a test failed every time.
 
 ## Access
 
@@ -12,7 +12,12 @@ test failed every time.
 | Company B reads, changes or deletes company A's data by id | the company of the token is in every query | `::test_another_company_cannot_reach_it` (every endpoint; all of A's rows compared) |
 | B mixes its warehouse with A's product in an order or a receipt | both are looked up within the company; composite foreign keys | `::test_an_order_cannot_mix_two_companies` |
 | Forged, unsigned or expired token; token for another company | signature, expiry, membership read from the database | `::test_forged_and_stale_tokens_are_refused` |
-| A web page on another origin reads answers in the browser | CORS allows the one `FRONTEND_ORIGIN`, never `*` | `test_frontend_api.py::test_only_the_frontend_origin_is_allowed` |
+| A web page on another origin reads answers in the browser | CORS allows the one `FRONTEND_ORIGIN`, never `*` (also with credentials) | `test_frontend_api.py::test_only_the_frontend_origin_is_allowed`, `test_session_cookie.py::test_the_page_may_send_its_cookie_and_the_account_header` |
+| A script injected into the page carries the session away | the browser's session is an `HttpOnly; SameSite=Strict` cookie; our page never receives the token ([ADR 0019](adr/0019-session-cookie.md)) | `test_session_cookie.py::test_our_page_gets_an_httponly_cookie_and_no_token` |
+| Another page makes the browser send the cookie with a change (CSRF), also from another port of the same host | a change with the cookie needs `Origin` = `FRONTEND_ORIGIN`, before anything is read or written | `::test_a_change_with_the_cookie_from_another_page_is_refused_and_changes_nothing` (no Origin, another site, another port) |
+| Another page signs our user in to an account of its own (login CSRF) | sign-in from any other origin is 403, before an invitation is used | `::test_a_sign_in_from_another_page_is_refused`, `::test_accepting_an_invitation_from_our_page_signs_in_with_the_cookie` |
+| A tab still showing one account acts as the account another tab signed in | every cookie request names its user (`X-Expected-User`), else 400, another one 409 | `::test_a_tab_showing_another_account_is_stopped`, `::test_a_cookie_request_must_say_which_account_it_expects`, and on every endpoint `test_security_access.py::test_a_tab_showing_another_account_cannot_use_any_endpoint` |
+| Cookie and Bearer token in one request, each naming someone | refused (400), never one picked silently | `::test_a_cookie_and_a_token_together_are_refused` |
 | Someone uses an email address that is not theirs | a new account cannot sign in until its address is confirmed (`403` only after the right password); the code is random, stored as a hash, works once and for 24 hours; the page sends it with POST, so a program that only opens the link changes nothing | `test_email_confirmation.py` |
 | A confirmation code used twice, or after it expired | one conditional `UPDATE ... RETURNING` | `test_email_confirmation.py::test_ten_confirms_at_once_confirm_once` |
 | Registering an address nobody confirmed, to keep it from its owner | the next registration replaces the unconfirmed account | `test_email_confirmation.py::test_registering_again_replaces_an_account_nobody_confirmed` |
@@ -53,7 +58,8 @@ test failed every time.
 - **Known limit:** no limit on login attempts, so passwords can be guessed at full speed. No rate limit anywhere.
 - **Known limit:** registration answers 409 for a known email, so it reveals which emails exist. With no rate limit, a script can test a long list of addresses.
 - **Known limit:** one email belongs to one company. Registering an email that another company already uses is refused, and login enters the first company only.
-- A token stays valid for its hour; there is no logout. Removing the membership does stop it.
+- A token or session cookie stays valid for its hour. `POST /auth/logout` removes the cookie from this browser but does not revoke it: a copy works until it expires. No "log out everywhere" (it needs sessions in the database, ADR 0019). Removing the membership does stop it at once.
+- `HttpOnly` keeps a script from reading the session, not from using it while the page is open. `Secure` is set only when the page is on HTTPS, which nothing is yet.
 - PostgreSQL's own error text can quote a row's values (`DETAIL`); only known shapes get masked.
 - Isolation lives in the application's queries. The database does not enforce it: no row level security, by decision ([ADR 0012](adr/0012-tenant-isolation-in-the-application.md)).
 - Dependencies are not scanned for known vulnerabilities. No HTTPS: nothing is deployed yet.

@@ -1,6 +1,7 @@
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ACCOUNT_CHANGED } from "./api";
 import { createQueryClient } from "./queryClient";
 import { QUIET_DASHBOARD } from "./testing";
 import { SessionProvider, useApiQuery, useSession } from "./session";
@@ -9,33 +10,55 @@ const COMPANIES: Record<string, number> = { noor: 1, quds: 2 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 let holdWarehouses: (() => void) | null; // releases a delayed answer
+let holdLogout: (() => void) | null;
 let delayNext: boolean;
+let delayLogout: boolean;
 let expired: boolean;
 let lateRefusal: boolean;
+let cookie: string | null; // the company whose session cookie this browser holds, as the server sees it
+let sent: { path: string; expectedUser?: string; credentials?: RequestCredentials; at: string }[];
+
+const company = () => cookie!;
+const me = () => ({ id: COMPANIES[company()], name: "Reem Abu Amro", email: `admin@${company()}`, role: "admin", organization: { id: COMPANIES[company()], name: company() } });
 
 beforeEach(() => {
   holdWarehouses = null;
+  holdLogout = null;
   delayNext = false;
+  delayLogout = false;
   expired = false;
   lateRefusal = false;
-  // A tiny fake API: the token is the company name.
+  cookie = null;
+  sent = [];
+  // A tiny fake API with a cookie: logging in sets it to the company, logging out removes it.
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const path = new URL(url).pathname;
+    const headers = (init.headers ?? {}) as Record<string, string>;
+    sent.push({ path, expectedUser: headers["X-Expected-User"], credentials: init.credentials, at: `${cookie}` });
     if (path === "/auth/login") {
-      return json({ access_token: JSON.parse(init.body as string).email.split("@")[1].split(".")[0] });
+      cookie = JSON.parse(init.body as string).email.split("@")[1].split(".")[0];
+      return json({ token_type: "cookie" });
     }
-    const company = (init.headers as Record<string, string>).Authorization.split(" ")[1];
-    if (path === "/me") {
-      return json({ name: "Reem Abu Amro", email: `admin@${company}`, role: "admin", organization: { id: COMPANIES[company], name: company } });
+    if (path === "/auth/logout") {
+      if (delayLogout) await new Promise<void>((release) => (holdLogout = release));
+      cookie = null;
+      return new Response(null, { status: 204 });
     }
+    if (cookie === null) return json({ detail: "Invalid or missing token" }, 401);
+    if (path === "/me") return json(me());
     if (expired) return json({ detail: "Invalid or missing token" }, 401);
+    // As the API does: the account a tab expects must be the cookie's.
+    if (headers["X-Expected-User"] !== String(COMPANIES[company()])) {
+      return json({ detail: ACCOUNT_CHANGED }, 409);
+    }
     if (path === "/dashboard") return json(QUIET_DASHBOARD);
+    const asked = company();
     if (delayNext) {
       delayNext = false;
       await new Promise<void>((release) => (holdWarehouses = release));
       if (lateRefusal) return json({ detail: "Invalid or missing token" }, 401);
     }
-    return json([{ id: COMPANIES[company], name: `${company}-warehouse` }]);
+    return json([{ id: COMPANIES[asked], name: `${asked}-warehouse` }]);
   });
 });
 
@@ -57,7 +80,15 @@ function Warehouses() {
 
 function Probe() {
   session = useSession();
-  return session.session ? <Warehouses /> : <p>{session.notice ?? "signed out"}</p>;
+  if (session.restoring) return <p>restoring</p>;
+  return session.session ? (
+    <>
+      {session.notice && <p>{session.notice}</p>}
+      <Warehouses />
+    </>
+  ) : (
+    <p>{session.notice ?? "signed out"}</p>
+  );
 }
 
 // Two acts, as in a browser: the screens of the old account disappear before the new one arrives.
@@ -136,4 +167,69 @@ test("a late 401 of the old account does not sign out the new one", async () => 
   await act(async () => holdWarehouses!());
 
   expect(session.session?.me.organization.name).toBe("quds");
+});
+
+test("a refresh keeps the session: the cookie is still there, so the page asks whose it is", async () => {
+  cookie = "noor"; // signed in before the refresh
+  start();
+  expect(screen.getByText("restoring")).toBeTruthy(); // not the login page while asking
+  await screen.findByText("noor-warehouse");
+  expect(sent[0]).toMatchObject({ path: "/me", expectedUser: undefined }); // whose is it? nothing to expect yet
+});
+
+test("without a cookie the page ends signed out", async () => {
+  start();
+  await screen.findByText("signed out");
+});
+
+test("every request sends the cookie and names the account the screen shows", async () => {
+  start();
+  await signIn("noor");
+  await screen.findByText("noor-warehouse");
+  const warehouses = sent.find((r) => r.path === "/warehouses")!;
+  expect(warehouses).toMatchObject({ expectedUser: String(COMPANIES.noor), credentials: "include" });
+  expect(sent.every((r) => r.credentials === "include")).toBe(true);
+});
+
+test("logging out asks the API to remove the cookie, which the page cannot", async () => {
+  start();
+  await signIn("noor");
+  await screen.findByText("noor-warehouse");
+  act(() => session.logout());
+  await waitFor(() => expect(cookie).toBeNull());
+  expect(sent.some((r) => r.path === "/auth/logout")).toBe(true);
+});
+
+test("a login right after a logout waits for it, so the late logout cannot remove the new cookie", async () => {
+  start();
+  await signIn("noor");
+  await screen.findByText("noor-warehouse");
+  delayLogout = true;
+  act(() => session.logout());
+  await waitFor(() => expect(holdLogout).not.toBeNull());
+
+  let done!: Promise<void>;
+  act(() => void (done = session.login("admin@quds.example.com", "x")));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(sent.filter((r) => r.path === "/auth/login")).toHaveLength(1); // only noor's: quds waits
+  await act(async () => holdLogout!());
+  await act(() => done);
+
+  expect(cookie).toBe("quds");
+  await screen.findByText("quds-warehouse");
+});
+
+test("a tab showing an account that another tab replaced follows the new one, from an empty cache", async () => {
+  start();
+  await signIn("noor");
+  await screen.findByText("noor-warehouse");
+
+  cookie = "quds"; // another tab of this browser signed in to Quds
+  await act(() => client.refetchQueries());
+
+  await screen.findByText("quds-warehouse");
+  expect(screen.getByText(/signed in as admin@quds in another tab/)).toBeTruthy();
+  expect(session.session?.me.organization.name).toBe("quds");
+  expect(cached()).not.toContain("noor");
+  expect(shown.filter((s) => s.startsWith("quds:") && s.includes("noor"))).toEqual([]);
 });

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
-import { QUIET_DASHBOARD, signIn } from "./testing";
+import { QUIET_DASHBOARD, signIn, stubApi } from "./testing";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 let role: string;
@@ -17,12 +17,12 @@ beforeEach(() => {
   role = "admin";
   warehouses = [];
   sent = [];
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+  stubApi(async (url: string, init: RequestInit, account) => {
     const { pathname } = new URL(url);
     const method = init.method ?? "GET";
     if (method !== "GET" && pathname !== "/auth/login") sent.push({ method, path: pathname, body: JSON.parse((init.body as string) ?? "null") });
     if (pathname === "/auth/login") return json({ access_token: "t" });
-    if (pathname === "/me") return json({ name: "Reem Abu Amro", email: "a@noor.example.com", role, organization: { id: 1, name: "Noor" } });
+    if (pathname === "/me") return json({ id: 1, name: "Reem Abu Amro", email: "a@noor.example.com", role, organization: { id: 1, name: "Noor" } });
     if (pathname === "/dashboard") return json(QUIET_DASHBOARD);
     if (pathname === "/warehouses" && method === "POST") {
       warehouses = [{ id: 5, name: "Main" }];

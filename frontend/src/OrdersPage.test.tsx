@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
-import { signIn } from "./testing";
+import { signIn, stubApi } from "./testing";
 
 const json = (body: unknown) => new Response(JSON.stringify(body));
 const order = (id: number, status = "shipped") => ({ id, status, total_amount: "10.00", item_count: 1, created_at: "2026-12-20T10:00:00" });
@@ -22,10 +22,10 @@ beforeEach(() => {
   lowStock = 0;
   attention = { payment_review: 3, shipping_review: 0, payment_conflict: 1 };
   checklist = null;
-  vi.stubGlobal("fetch", async (url: string) => {
+  stubApi(async (url: string) => {
     const { pathname, search, searchParams } = new URL(url);
     if (pathname === "/auth/login") return json({ access_token: "t" });
-    if (pathname === "/me") return json({ name: "Reem Abu Amro", email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
+    if (pathname === "/me") return json({ id: 1, name: "Reem Abu Amro", email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
     if (pathname === "/dashboard") {
       return json({ needs_attention: { ...attention, open_conflicts: conflicts }, low_stock: { below: 10, count: lowStock }, get_started: checklist });
     }
@@ -141,10 +141,10 @@ test("without the right to see conflicts there is no conflicts card", async () =
 
 test("a new company sees the checklist with its steps ticked by the server, instead of an empty list", async () => {
   checklist = { warehouse: true, products: false, order: false, team: false };
-  vi.stubGlobal("fetch", async (url: string) => {
+  stubApi(async (url: string) => {
     const { pathname } = new URL(url);
     if (pathname === "/auth/login") return json({ access_token: "t" });
-    if (pathname === "/me") return json({ name: "Reem Abu Amro", email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
+    if (pathname === "/me") return json({ id: 1, name: "Reem Abu Amro", email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
     if (pathname === "/dashboard") {
       return json({ needs_attention: { payment_review: 0, shipping_review: 0, payment_conflict: 0, open_conflicts: 0 }, low_stock: { below: 10, count: 0 }, get_started: checklist });
     }
@@ -173,10 +173,10 @@ test("a new company sees the checklist with its steps ticked by the server, inst
 
 test("the checklist is gone once everything is done, and the empty list says so", async () => {
   checklist = { warehouse: true, products: true, order: true, team: true };
-  vi.stubGlobal("fetch", async (url: string) => {
+  stubApi(async (url: string) => {
     const { pathname } = new URL(url);
     if (pathname === "/auth/login") return json({ access_token: "t" });
-    if (pathname === "/me") return json({ name: "Reem Abu Amro", email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
+    if (pathname === "/me") return json({ id: 1, name: "Reem Abu Amro", email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
     if (pathname === "/dashboard") {
       return json({ needs_attention: { payment_review: 0, shipping_review: 0, payment_conflict: 0, open_conflicts: 0 }, low_stock: { below: 10, count: 0 }, get_started: checklist });
     }

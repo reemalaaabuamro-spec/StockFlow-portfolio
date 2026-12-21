@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
-import { QUIET_DASHBOARD, signIn } from "./testing";
+import { QUIET_DASHBOARD, signIn, stubApi } from "./testing";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const job = (status: string, done: number) => ({
@@ -17,7 +17,7 @@ const job = (status: string, done: number) => ({
 let role: string;
 let uploaded: FormData | null;
 let polls: number;
-let downloads: { authorization: string }[];
+let downloads: { expectedUser: string; credentials: RequestCredentials | undefined }[];
 
 beforeEach(() => {
   role = "manager";
@@ -26,10 +26,10 @@ beforeEach(() => {
   downloads = [];
   URL.createObjectURL = vi.fn(() => "blob:x");
   URL.revokeObjectURL = vi.fn();
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+  stubApi(async (url: string, init: RequestInit, account) => {
     const { pathname } = new URL(url);
     if (pathname === "/auth/login") return json({ access_token: "t" });
-    if (pathname === "/me") return json({ name: "Reem Abu Amro", email: "m@noor.example.com", role, organization: { id: 1, name: "Noor" } });
+    if (pathname === "/me") return json({ id: 1, name: "Reem Abu Amro", email: "m@noor.example.com", role, organization: { id: 1, name: "Noor" } });
     if (pathname === "/dashboard") return json(QUIET_DASHBOARD);
     if (pathname === "/imports") {
       uploaded = init.body as FormData;
@@ -38,7 +38,7 @@ beforeEach(() => {
     if (pathname === "/imports/4") return json(++polls === 1 ? job("running", 1) : job("completed", 2));
     if (pathname === "/imports/4/errors") return json([{ line_number: 3, sku: "B", name: "Broken", price: "abc", reason: "price is not a number" }]);
     if (pathname === "/imports/4/errors.csv") {
-      downloads.push({ authorization: (init.headers as Record<string, string>).Authorization });
+      downloads.push({ expectedUser: (init.headers as Record<string, string>)["X-Expected-User"], credentials: init.credentials });
       return new Response("sku,name,price\n");
     }
     return json({ items: [], next_cursor: null });
@@ -65,7 +65,7 @@ async function openPage() {
   return user;
 }
 
-test("uploads the file, follows the progress and downloads the rejected rows with the token", async () => {
+test("uploads the file, follows the progress and downloads the rejected rows with the cookie", async () => {
   const user = await openPage();
   const file = new File(["sku,name,price\n"], "p.csv", { type: "text/csv" });
   await user.upload(screen.getByLabelText(/CSV file/), file);
@@ -75,7 +75,7 @@ test("uploads the file, follows the progress and downloads the rejected rows wit
   await screen.findByText("price is not a number");
   expect((uploaded!.get("file") as File).name).toBe("p.csv");
   await user.click(screen.getByRole("button", { name: /Download rejected rows/ }));
-  await vi.waitFor(() => expect(downloads).toEqual([{ authorization: "Bearer t" }]));
+  await vi.waitFor(() => expect(downloads).toEqual([{ expectedUser: "1", credentials: "include" }]));
 }, 10000);
 
 test("an employee gets no upload form", async () => {

@@ -15,7 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.auth.models import Invitation, Membership, User
-from app.auth.security import SECRET_KEY, create_token
+from app.auth.security import SECRET_KEY, SESSION_COOKIE, create_token
 from app.db import engine
 from app.imports import service as imports
 from app.main import app
@@ -71,7 +71,8 @@ POLICY = {
 }
 # No login: registration, confirming an address, login and accepting an invitation are public, the webhook is checked by its signature.
 # /ready answers "ready" or "not ready" and nothing else.
-PUBLIC = {("POST", "/invitations/accept"), ("POST", "/auth/confirm"), ("POST", "/auth/resend-confirmation"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/webhooks/payments"), ("GET", "/ready")}
+# /auth/logout only removes the caller's own cookie: nothing of anyone to reach (test_session_cookie.py).
+PUBLIC = {("POST", "/auth/logout"), ("POST", "/invitations/accept"), ("POST", "/auth/confirm"), ("POST", "/auth/resend-confirmation"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/webhooks/payments"), ("GET", "/ready")}
 
 
 def endpoints() -> set[tuple[str, str]]:
@@ -83,6 +84,7 @@ def test_every_endpoint_has_a_policy():
     hidden = [p.name for p in Path("app").rglob("*.py")
               if "include_in_schema" in p.read_text(encoding="utf-8") and p.name != "fake_provider.py"]
     assert hidden == [], "an endpoint hidden from the schema would escape this list"
+
 
 
 @pytest.fixture
@@ -221,3 +223,21 @@ def test_forged_and_stale_tokens_are_refused(client, world):
 def test_the_webhook_refuses_an_unsigned_call(client, world):
     body = {"event_id": "e", "reference": "r", "outcome": "succeeded", "amount": "1.00"}
     assert client.post("/webhooks/payments", json=body).status_code in (401, 503)
+
+
+# The one endpoint that answers a cookie without X-Expected-User: how a page learns whose the cookie is (ADR 0019).
+WITHOUT_EXPECTED_USER = {("GET", "/me")}
+
+
+@pytest.mark.parametrize("endpoint", list(POLICY), ids=lambda e: f"{e[0]} {e[1]}")
+def test_a_tab_showing_another_account_cannot_use_any_endpoint(client, world, endpoint):
+    """Every endpoint, as test_roles sends it, but with the admin's session cookie from our page and the id of another
+    account in X-Expected-User: what a tab still showing that account sends. 409 and nothing changed, wherever the
+    check lives. test_roles cannot see this: Bearer tokens never need the header."""
+    token = world["tokens"][ADMIN]["Authorization"].split(" ")[1]
+    client.cookies.set(SESSION_COOKIE, token)
+    before = data_of(world["org"])
+    response = send(client, endpoint, world, {"Origin": "http://127.0.0.1:5173", "X-Expected-User": "0"})
+    client.cookies.clear()
+    assert response.status_code == (200 if endpoint in WITHOUT_EXPECTED_USER else 409), response.text
+    assert data_of(world["org"]) == before

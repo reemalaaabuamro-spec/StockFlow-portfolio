@@ -99,7 +99,8 @@ npm run dev        # the same address
 npm test
 ```
 
-Open http://127.0.0.1:8000/docs, call `POST /auth/login`, press **Authorize** with the token.
+Open http://127.0.0.1:8000/docs, call `POST /auth/login`, press **Authorize** with the token. (The web page itself
+uses an HttpOnly cookie and never sees a token: [ADR 0019](docs/adr/0019-session-cookie.md).)
 The API description is also in [docs/openapi.json](docs/openapi.json).
 
 | company | users (password `demo-pass-123`) |
@@ -181,6 +182,7 @@ The benchmarks are separate from Docker and run on the computer itself:
 | [0016](docs/adr/0016-email-confirmation.md) | Confirming email addresses |
 | [0017](docs/adr/0017-stock-movement-history.md) | Stock movement history: two indexes, a custom plan for one query |
 | [0018](docs/adr/0018-dashboard.md) | The dashboard: one endpoint, counts only where an index makes them cheap |
+| [0019](docs/adr/0019-session-cookie.md) | The browser's session: an HttpOnly cookie, Origin checked, one account per tab |
 
 Incident report: [a burst of orders froze the API](docs/incidents/0001-connection-pool-starvation.md).
 
@@ -210,6 +212,11 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
   shipment stays on hold, and it keeps counting under "Needs attention" although nobody can do anything more
   ([ADR 0008](docs/adr/0008-payment-webhooks.md), [ADR 0018](docs/adr/0018-dashboard.md)). Next step: the admin
   chooses Continue or Cancel when closing.
+- **One account per browser.** The session is one cookie for every tab: signing in to another company in one tab
+  moves the others to it (each says so). The demo company switch therefore switches every tab. Logging out removes
+  the cookie but does not revoke it; the session ends after its hour, also while working. `/docs` with **Authorize**
+  in a browser also signed in to the page sends both and is refused (400): use another browser profile
+  ([ADR 0019](docs/adr/0019-session-cookie.md)).
 - No limit on login attempts and no rate limiting. More in [docs/security.md](docs/security.md).
 - A program that walks the list with the cursor can miss an order that was committed late
   ([ADR 0010](docs/adr/0010-order-list-pagination.md)).

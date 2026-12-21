@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+import { stubApi } from "./testing";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
 
@@ -18,7 +19,7 @@ beforeEach(() => {
   sent = [];
   codeWorks = true;
   confirmed = false;
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+  stubApi(async (url: string, init: RequestInit, account) => {
     const { pathname } = new URL(url);
     const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
     sent.push({ method: init.method ?? "GET", path: pathname, body });
@@ -86,7 +87,7 @@ test("a link without a code sends nothing", async () => {
 
 test("signing in with an unconfirmed address says so and offers the email again", async () => {
   const user = start("/");
-  await user.type(screen.getByLabelText("Email"), "sami@noor.example.com");
+  await user.type(await screen.findByLabelText("Email"), "sami@noor.example.com");
   await user.type(screen.getByLabelText("Password"), "test-pass-123");
   await user.click(screen.getByRole("button", { name: "Sign in" }));
 

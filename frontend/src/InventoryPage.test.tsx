@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
-import { QUIET_DASHBOARD, signIn } from "./testing";
+import { QUIET_DASHBOARD, signIn, stubApi } from "./testing";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const WAREHOUSES: Record<string, { id: number; name: string }[]> = {
@@ -22,14 +22,14 @@ const STOCK: Record<number, ReturnType<typeof row>[]> = {
 
 beforeEach(() => {
   // The token is the company name; like the real API, another company's warehouse is "not found".
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+  stubApi(async (url: string, init: RequestInit, account) => {
     const path = new URL(url).pathname;
     if (path === "/auth/login") {
       return json({ access_token: JSON.parse(init.body as string).email.split("@")[1].split(".")[0] });
     }
-    const company = (init.headers as Record<string, string>).Authorization.split(" ")[1];
+    const company = account!.split("@")[1].split(".")[0]; // whose the cookie is
     if (path === "/me") {
-      return json({ name: "Reem Abu Amro", email: `admin@${company}.example.com`, role: "admin", organization: { id: company === "noor" ? 1 : 2, name: company } });
+      return json({ id: company === "noor" ? 1 : 2, name: "Reem Abu Amro", email: `admin@${company}.example.com`, role: "admin", organization: { id: company === "noor" ? 1 : 2, name: company } });
     }
     if (path === "/dashboard") return json(QUIET_DASHBOARD);
     if (path === "/warehouses") return json(WAREHOUSES[company]);
@@ -95,7 +95,7 @@ test("the eye button shows and hides the password", async () => {
       </SessionProvider>
     </QueryClientProvider>,
   );
-  const field = screen.getByLabelText("Password") as HTMLInputElement;
+  const field = (await screen.findByLabelText("Password")) as HTMLInputElement;
   expect(field.type).toBe("password");
   await user.click(screen.getByRole("button", { name: "Show password" }));
   expect(field.type).toBe("text");

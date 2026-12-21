@@ -1,29 +1,34 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, request, type RequestOptions } from "./api";
 
 export interface Me {
+  id: number;
   email: string;
   name: string;
   role: "admin" | "manager" | "employee";
   organization: { id: number; name: string };
 }
 
+/** The session itself is an HttpOnly cookie that this code cannot read (ADR 0019): only whose it is lives here. */
 interface Session {
-  token: string; // lives in this variable only: a page refresh forgets it
   me: Me;
 }
 
 interface SessionContext {
   session: Session | null;
+  /** On opening the page: asking the API whose the cookie is. No login page is shown meanwhile. */
+  restoring: boolean;
   busy: boolean;
   notice: string | null;
   login(email: string, password: string): Promise<void>;
-  /** Signs in with whatever answers a token: login, registering a company, accepting an invitation. */
+  /** Signs in with whatever sets the cookie: login, accepting an invitation. */
   authenticate(path: string, body: object): Promise<void>;
   logout(notice?: string): void;
-  /** Ends the session only if this token is still the current one. */
-  expire(token: string | undefined): void;
+  /** Ends the session only if this account is still the current one. */
+  expire(userId: number | undefined): void;
+  /** Another tab signed this browser in as someone else: show that account instead, from an empty cache. */
+  follow(userId: number | undefined): void;
 }
 
 const Context = createContext<SessionContext | null>(null);
@@ -37,21 +42,41 @@ function forgetEverything(queryClient: QueryClient) {
 export function SessionProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [session, setSession] = useState<Session | null>(null);
+  const [restoring, setRestoring] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const attempt = useRef(0); // only the latest login or logout may set the session
-  const currentToken = useRef<string | undefined>(undefined); // one for all screens, also unmounted ones
+  const attempt = useRef(0); // only the latest restore, login or logout may set the session
+  const currentUser = useRef<number | undefined>(undefined); // one for all screens, also unmounted ones
+  // The last logout, until the API has removed the cookie. A login waits for it: if the logout's answer came after the
+  // login's, it would remove the new cookie.
+  const leaving = useRef<Promise<unknown>>(Promise.resolve());
+
+  const show = useCallback((me: Me | null) => {
+    currentUser.current = me?.id;
+    setSession(me ? { me } : null);
+  }, []);
+
+  // A refresh keeps the cookie: ask whose it is. 401 means there is none (or it has expired): the login page.
+  useEffect(() => {
+    const mine = ++attempt.current;
+    request<Me>("/me")
+      .then((me) => mine === attempt.current && show(me))
+      .catch(() => undefined)
+      .finally(() => mine === attempt.current && setRestoring(false));
+  }, [show]);
 
   const logout = useCallback(
     (message?: string) => {
       attempt.current += 1;
-      currentToken.current = undefined;
-      setSession(null);
+      show(null);
+      setRestoring(false);
       setBusy(false);
       setNotice(message ?? null);
       forgetEverything(queryClient);
+      // Only the API can remove an HttpOnly cookie. If it does not answer, the cookie ends with its hour anyway.
+      leaving.current = request("/auth/logout", { method: "POST" }).catch(() => undefined);
     },
-    [queryClient],
+    [queryClient, show],
   );
 
   const authenticate = useCallback(
@@ -59,20 +84,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const mine = ++attempt.current;
       setBusy(true);
       setNotice(null);
-      currentToken.current = undefined;
-      setSession(null); // the old account's screens go away first, so none of them refetches
+      setRestoring(false);
+      show(null); // the old account's screens go away first, so none of them refetches
       forgetEverything(queryClient);
       try {
-        const { access_token } = await request<{ access_token: string }>(path, { method: "POST", body });
-        const me = await request<Me>("/me", { token: access_token });
+        await leaving.current;
+        await request(path, { method: "POST", body });
+        const me = await request<Me>("/me");
         if (mine !== attempt.current) return;
-        currentToken.current = access_token;
-        setSession({ token: access_token, me });
+        show(me);
       } finally {
         if (mine === attempt.current) setBusy(false);
       }
     },
-    [queryClient],
+    [queryClient, show],
   );
 
   const login = useCallback(
@@ -81,14 +106,37 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const expire = useCallback(
-    (token: string | undefined) => {
+    (userId: number | undefined) => {
       // A late 401 of an earlier account must not sign out the present one.
-      if (token && token === currentToken.current) logout("Your session ended. Sign in again.");
+      if (userId !== undefined && userId === currentUser.current) logout("Your session ended. Sign in again.");
     },
     [logout],
   );
 
-  return <Context.Provider value={{ session, busy, notice, login, authenticate, logout, expire }}>{children}</Context.Provider>;
+  const follow = useCallback(
+    (userId: number | undefined) => {
+      if (userId === undefined || userId !== currentUser.current) return; // already followed
+      const mine = ++attempt.current;
+      setBusy(true); // keeps the layout, as when switching accounts, instead of flashing the login page
+      show(null);
+      forgetEverything(queryClient);
+      request<Me>("/me")
+        .then((me) => {
+          if (mine !== attempt.current) return;
+          show(me);
+          setNotice(`This browser was signed in as ${me.email} in another tab, so this tab shows that account now.`);
+        })
+        .catch(() => mine === attempt.current && setNotice("Your session ended. Sign in again."))
+        .finally(() => mine === attempt.current && setBusy(false));
+    },
+    [queryClient, show],
+  );
+
+  return (
+    <Context.Provider value={{ session, restoring, busy, notice, login, authenticate, logout, expire, follow }}>
+      {children}
+    </Context.Provider>
+  );
 }
 
 export function useSession() {
@@ -99,18 +147,19 @@ export function useSession() {
 
 /** Requests of the signed-in account. A 401 ends the session and leads back to the login page. */
 export function useApi() {
-  const { session, expire } = useSession();
-  const token = session?.token;
+  const { session, expire, follow } = useSession();
+  const userId = session?.me.id;
   return useCallback(
     async <T,>(path: string, options: RequestOptions = {}): Promise<T> => {
       try {
-        return await request<T>(path, { ...options, token });
+        return await request<T>(path, { ...options, asUser: userId });
       } catch (error) {
-        if (error instanceof ApiError && error.status === 401) expire(token);
+        if (error instanceof ApiError && error.status === 401) expire(userId);
+        if (error instanceof ApiError && error.accountChanged) follow(userId);
         throw error;
       }
     },
-    [token, expire],
+    [userId, expire, follow],
   );
 }
 

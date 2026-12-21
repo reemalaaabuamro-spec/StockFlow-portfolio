@@ -1,11 +1,11 @@
 import hashlib
 import os
 from datetime import datetime, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 
 import bcrypt
 import jwt
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import StringConstraints
 from sqlalchemy.orm import Session
@@ -34,36 +34,66 @@ def check_password(password: str, password_hash: str) -> bool:
     return bcrypt.checkpw(password.encode(), password_hash.encode())
 
 
+TOKEN_LIFETIME = timedelta(hours=1)
+# The browser's session: a cookie the page's JavaScript cannot read (ADR 0019). API clients send a Bearer token.
+SESSION_COOKIE = "stockflow_session"
+# Methods that change something. With a cookie, they must come from our page (the Origin check below).
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
 def create_token(user_id: int, organization_id: int) -> str:
     payload = {
         "sub": str(user_id),
         "org": organization_id,
-        "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+        "exp": datetime.now(timezone.utc) + TOKEN_LIFETIME,
     }
     return jwt.encode(payload, SECRET_KEY, algorithm="HS256")
 
 
-def current_membership(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
-    db: Session = Depends(get_db),
-) -> Membership:
-    """Authentication: who is calling, and for which organization."""
+def frontend_origin() -> str:
+    """The one page allowed to use the cookie. Empty: no page is, so no cookie is ever set."""
+    return os.environ.get("FRONTEND_ORIGIN", "").rstrip("/")
+
+
+def from_our_page(request: Request) -> bool:
+    """Is the Origin header our page's? Browsers always send it with a POST; a page elsewhere cannot set it."""
+    origin = frontend_origin()
+    return bool(origin) and request.headers.get("origin") == origin
+
+
+def _authenticate(request: Request, credentials: HTTPAuthorizationCredentials | None, db: Session,
+                  expect_user: bool) -> Membership:
     unauthorized = HTTPException(401, "Invalid or missing token")
-    if credentials is None:
+    cookie = request.cookies.get(SESSION_COOKIE)
+    if credentials is not None and cookie is not None:
+        # Two answers to "who is calling": refuse rather than pick one by a rule nobody sees.
+        raise HTTPException(400, "Send either the session cookie or a Bearer token, not both")
+    if credentials is not None:
+        token = credentials.credentials
+    elif cookie is not None:
+        # The browser sends a cookie with every request to us, also one a page elsewhere makes it send (CSRF).
+        # SameSite=Strict stops other sites, not other ports or subdomains of the same site: hence this check.
+        if request.method in UNSAFE_METHODS and not from_our_page(request):
+            raise HTTPException(403, "This request did not come from the StockFlow page")
+        token = cookie
+    else:
         raise unauthorized
     try:
-        payload = jwt.decode(
-            credentials.credentials,
-            SECRET_KEY,
-            algorithms=["HS256"],
-            options={"require": ["sub", "org", "exp"]},
-        )
+        payload = jwt.decode(token, SECRET_KEY, algorithms=["HS256"], options={"require": ["sub", "org", "exp"]})
     except jwt.InvalidTokenError:
         raise unauthorized
     # Read the role from the database, so a removed member loses access at once.
     membership = db.get(Membership, (payload["org"], int(payload["sub"])))
     if membership is None:
         raise unauthorized
+    if cookie is not None and expect_user:
+        # One cookie serves every tab. A tab still showing an account another tab has since replaced must not act
+        # as the new one: an order or an invitation would land in the wrong company (ADR 0019).
+        expected = request.headers.get("x-expected-user")
+        if expected is None:
+            raise HTTPException(400, "X-Expected-User is required with the session cookie")
+        if expected != str(membership.user_id):
+            raise HTTPException(409, "This browser is now signed in as another account")
     # Give the connection back now. Otherwise this request keeps a pooled connection while it
     # waits for a worker thread to run the endpoint, and under load every connection is held
     # by a request waiting for a thread while every thread waits for a connection (deadlock).
@@ -71,6 +101,53 @@ def current_membership(
     db.expunge(membership)
     db.rollback()
     return membership
+
+
+def current_membership(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> Membership:
+    """Authentication: who is calling, and for which organization."""
+    return _authenticate(request, credentials, db, expect_user=True)
+
+
+def session_owner(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> Membership:
+    """The same, without X-Expected-User: for GET /me, which a page asks to learn whose the cookie is."""
+    return _authenticate(request, credentials, db, expect_user=False)
+
+
+def session_kind(request: Request) -> Literal["cookie", "bearer"]:
+    """How a sign-in answers. Our page gets a cookie and never sees the token; a program (no Origin header: no
+    browser) gets the token in the body, as before. Called before any work, so a refused request changes nothing.
+    A page elsewhere is refused: it could otherwise sign our user in to an account of its own (login CSRF).
+    The API's own pages (/docs) are same-origin: they get the token too, to paste into "Authorize"."""
+    origin = request.headers.get("origin")
+    if origin is None or origin == f"{request.url.scheme}://{request.headers.get('host')}":
+        return "bearer"
+    if from_our_page(request):
+        return "cookie"
+    raise HTTPException(403, "This request did not come from the StockFlow page")
+
+
+def set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE, token,
+        max_age=int(TOKEN_LIFETIME.total_seconds()),  # the cookie ends when its token does
+        httponly=True,  # no JavaScript can read it, so a script injected into the page cannot carry it away
+        samesite="strict",  # never sent with a request that another site starts
+        secure=frontend_origin().startswith("https://"),  # over HTTPS only, whenever the page is on HTTPS
+        path="/",
+    )
+
+
+def clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(SESSION_COOKIE, httponly=True, samesite="strict",
+                           secure=frontend_origin().startswith("https://"), path="/")
 
 
 def require_role(*roles: str):

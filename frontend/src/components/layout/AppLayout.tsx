@@ -84,9 +84,21 @@ export function AppLayout({ children }: { children: ReactNode }) {
       </aside>
       <div className="min-w-0 flex-1">
         <TopBar />
+        <SessionNotice />
         {children}
       </div>
     </div>
+  );
+}
+
+/** Said inside the app, when this tab moved to the account another tab signed in (the login page shows the others). */
+function SessionNotice() {
+  const { session, notice } = useSession();
+  if (!session || !notice) return null;
+  return (
+    <p role="status" className="mx-8 mt-4 rounded-xl bg-[#fdf0d0] px-4 py-3 text-[#7c5008]">
+      {notice}
+    </p>
   );
 }
 

@@ -27,12 +27,15 @@ export function App() {
 }
 
 function Screens() {
-  const { session, busy } = useSession();
+  const { session, restoring, busy } = useSession();
   const { pathname } = useLocation();
   // Keeps the layout on screen while switching accounts, instead of flashing the login page.
   const [wasSignedIn, setWasSignedIn] = useState(false);
   if (session && !wasSignedIn) setWasSignedIn(true);
   if (!session && !busy && wasSignedIn) setWasSignedIn(false);
+
+  // After a refresh: the cookie may still be there. Asking takes a moment; the login page would only flash.
+  if (restoring) return <p className="p-8 text-muted-foreground">Loading…</p>;
 
   if (!session && !(busy && wasSignedIn)) {
     if (pathname === "/register") return <RegisterPage />;

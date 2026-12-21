@@ -8,7 +8,7 @@ import secrets
 from datetime import timedelta
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -16,8 +16,8 @@ from sqlalchemy.orm import Session
 
 from app import mail
 from app.auth.models import Invitation, Membership, Organization, User
-from app.auth.routes import TokenOut
-from app.auth.security import PersonName, code_hash, create_token, hash_password, require_role
+from app.auth.routes import CookieOut, TokenOut, hand_out
+from app.auth.security import PersonName, code_hash, create_token, hash_password, require_role, session_kind
 from app.db import get_db
 
 router = APIRouter(prefix="/invitations", tags=["invitations"])
@@ -142,8 +142,9 @@ def revoke(
     db.commit()
 
 
-@router.post("/accept", response_model=TokenOut, status_code=201)
-def accept(data: AcceptIn, db: Session = Depends(get_db)):
+@router.post("/accept", response_model=TokenOut | CookieOut, status_code=201)
+def accept(data: AcceptIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    kind = session_kind(request)  # before the invitation is used: a refused request must leave it open
     email = data.email.lower()
     password_hash = hash_password(data.password)  # slow on purpose: done before any row is locked
     # Check and mark in one statement. A second accept waits for the row, then no longer matches.
@@ -166,4 +167,4 @@ def accept(data: AcceptIn, db: Session = Depends(get_db)):
     except IntegrityError:
         db.rollback()  # also gives the invitation back
         raise HTTPException(409, "Email already registered")
-    return TokenOut(access_token=create_token(user.id, taken.organization_id))
+    return hand_out(kind, response, create_token(user.id, taken.organization_id))

@@ -57,7 +57,7 @@ def bad_value(request: Request, error: DataError):
 
 def allow_frontend(app: FastAPI, origin: str):
     """Lets a browser page from this one origin read our answers. Without an origin no page from
-    elsewhere can. This is not access control: every request still needs its token."""
+    elsewhere can. This is not access control: every request still needs its token or cookie."""
     if not origin:
         return
     if "*" in origin:
@@ -65,8 +65,11 @@ def allow_frontend(app: FastAPI, origin: str):
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[origin],
+        # The page sends its session cookie, and may read the answer, only because this names one exact origin.
+        # With credentials a wildcard would be worse than useless: the check above refuses it.
+        allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Expected-User"],
         expose_headers=["Retry-After", "Idempotent-Replayed"],
     )
 
