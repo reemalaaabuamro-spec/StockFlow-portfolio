@@ -7,6 +7,10 @@ data/
 # Local working notes, not part of the project
 CLAUDE.md
 AGENTS.md
+# Demo video material, kept on my machine only
+docs/demo.md
+compose.demo.yaml
+scripts/demo.py
 StockFlow_Engineering_Project_Guide.pdf
 
 # Frontend
