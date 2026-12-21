@@ -241,21 +241,25 @@ OrderStatus = Literal[
 
 @router.get("")
 def list_orders(
-    status: OrderStatus | None = None,
+    status: list[OrderStatus] | None = Query(None),
     limit: int = Query(50, ge=1, le=100),
     cursor: str | None = Query(None, max_length=300),
     membership: Membership = Depends(current_membership),
     db: Session = Depends(get_db),
 ):
     """Newest first. Send next_cursor back to get the following page; null means there is none.
+    status may be repeated (?status=paid&status=shipping_pending): the orders in any of them.
     Items are not included, see GET /orders/{id}."""
     query = select(
         Order.id, Order.status, Order.total_amount, Order.item_count, Order.created_by, Order.created_at
     ).where(Order.organization_id == membership.organization_id)
-    if status is not None:
-        query = query.where(Order.status == status)
+    # One name for the filter, whatever order and repeats the client sent: the cursor remembers it.
+    wanted = ",".join(sorted(set(status))) if status else None
+    if status:
+        # Written into the SQL, so the planner can match a rare-status filter to the partial index.
+        query = query.where(Order.status.in_([literal(name, literal_execute=True) for name in sorted(set(status))]))
     if cursor is not None:
-        last = decode(cursor, status)
+        last = decode(cursor, wanted)
         # A row comparison: older, or the same time and a smaller id. The index can jump to it.
         query = query.where(tuple_(Order.created_at, Order.id) < tuple_(last.at, last.id))
     # One more than asked for: its presence says whether another page exists.
@@ -263,42 +267,9 @@ def list_orders(
     next_cursor = None
     if len(rows) > limit:
         rows = rows[:limit]
-        next_cursor = Cursor(at=rows[-1].created_at, id=rows[-1].id, status=status).encode()
+        next_cursor = Cursor(at=rows[-1].created_at, id=rows[-1].id, status=wanted).encode()
     items = [{**row._mapping, "total_amount": str(row.total_amount)} for row in rows]
     return {"items": items, "next_cursor": next_cursor}
-
-
-# The statuses that wait for a person. Both are in the partial index ix_orders_org_status_rare.
-REVIEW_STATUSES = ("payment_review", "shipping_review")
-
-
-@router.get("/summary")  # before /{order_id}, or "summary" would be read as an id
-def summary(
-    membership: Membership = Depends(current_membership),
-    db: Session = Depends(get_db),
-):
-    """What needs a person. Other statuses are not counted: they have no index, so counting them
-    would read every order of the company."""
-    organization_id = membership.organization_id
-    counts = dict(
-        db.execute(
-            select(Order.status, func.count())
-            .where(
-                Order.organization_id == organization_id,
-                # Written into the SQL, so the planner can match them to the partial index.
-                Order.status.in_([literal(s, literal_execute=True) for s in REVIEW_STATUSES]),
-            )
-            .group_by(Order.status)
-        ).all()
-    )
-    open_conflicts = None  # conflicts are for admins, like GET /payment-conflicts
-    if membership.role == "admin":
-        open_conflicts = db.scalar(
-            select(func.count())
-            .select_from(PaymentConflict)
-            .where(PaymentConflict.organization_id == organization_id, PaymentConflict.closed_at.is_(None))
-        )
-    return {**{status: counts.get(status, 0) for status in REVIEW_STATUSES}, "open_conflicts": open_conflicts}
 
 
 @router.get("/{order_id}")

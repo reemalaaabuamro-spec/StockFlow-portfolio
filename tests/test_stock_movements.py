@@ -3,7 +3,7 @@
 import base64
 
 from helpers import setup_shop, with_key
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.orm import Session
 
 from app.db import engine
@@ -140,10 +140,48 @@ def test_every_role_may_read_and_a_deleted_product_keeps_its_history(client, reg
     assert len(movements(client, headers, product_id=first)["items"]) == 1  # the history of what was sold stays
 
 
-def test_the_indexes_exist_and_prepared_statements_are_off():
+def test_the_indexes_exist():
     with Session(engine) as db:
         names = set(db.scalars(text("SELECT indexname FROM pg_indexes WHERE tablename IN ('stock', 'stock_movements')")))
         valid = db.scalar(text("SELECT bool_and(indisvalid) FROM pg_index WHERE indexrelid::regclass::text LIKE 'ix_stock%'"))
-        prepare = db.connection().connection.driver_connection.prepare_threshold
     assert {"ix_stock_org_product", "ix_stock_movements_org_stock_id"} <= names and valid
-    assert prepare is None  # see ADR 0017: a generic plan made the warehouse history 20x slower
+
+
+def test_the_history_is_planned_for_its_values_before_it_is_read(client, register):
+    headers, warehouse, (first, _) = shop(client, register)
+    seen = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        seen.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        movements(client, headers, warehouse_id=warehouse)
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+
+    setting = next(i for i, s in enumerate(seen) if "plan_cache_mode = force_custom_plan" in s)
+    read = next(i for i, s in enumerate(seen) if "FROM stock_movements" in s)
+    assert setting < read, "a generic plan made this query 20-30x slower (ADR 0017)"
+
+
+def test_the_plan_setting_does_not_outlive_the_request(client, register):
+    """SET LOCAL ends with the transaction. A plain SET would stay on the pooled connection, and every later request
+    on it (POST /orders too) would plan for its values: the cost measured and refused in ADR 0017."""
+    headers, warehouse, _ = shop(client, register)
+    returned = []
+
+    def check(dbapi_connection, record):
+        # The very connection the request used, as it goes back to the pool (after its rollback).
+        with dbapi_connection.cursor() as cursor:
+            cursor.execute("SHOW plan_cache_mode")
+            returned.append(cursor.fetchone()[0])
+        dbapi_connection.rollback()  # leave it as the pool expects: outside a transaction
+
+    event.listen(engine.pool, "checkin", check)
+    try:
+        movements(client, headers, warehouse_id=warehouse)
+    finally:
+        event.remove(engine.pool, "checkin", check)
+
+    assert returned and set(returned) == {"auto"}, returned

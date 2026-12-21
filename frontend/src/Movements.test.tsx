@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
-import { signIn } from "./testing";
+import { QUIET_DASHBOARD, signIn } from "./testing";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const move = (id: number, change: number, reason: string, order_id: number | null = null) => ({
@@ -20,7 +20,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string) => {
     const { pathname, search, searchParams } = new URL(url);
     if (pathname === "/auth/login") return json({ access_token: "t" });
-    if (pathname === "/me") return json({ email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
+    if (pathname === "/me") return json({ name: "Reem Abu Amro", email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
+    if (pathname === "/dashboard") return json(QUIET_DASHBOARD);
     if (pathname === "/warehouses") return json([{ id: 2, name: "Main" }]);
     if (pathname === "/warehouses/2/stock") {
       return json([{ product_id: 5, sku: "LAP-1", name: "Laptop", price: "1.00", quantity: 3 }]);

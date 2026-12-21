@@ -9,7 +9,7 @@ import base64
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.auth.models import Membership
@@ -81,6 +81,13 @@ def list_movements(
     )
     if cursor is not None:
         query = query.where(StockMovement.id < decode(cursor, scope).id)
+    # Plan this statement for its values, in this transaction only. After 5 runs psycopg prepares a statement and
+    # PostgreSQL may keep one generic plan that ignores the values: for a warehouse that made this query 20-30x
+    # slower in a measurement (ADR 0017). The other endpoints keep their prepared statements.
+    # LOCAL on purpose: it ends with this transaction whatever happens to it. A plain SET is undone today only because
+    # this request rolls back; a commit added later (an audit row, say) would leave it on the pooled connection for
+    # every request after it. test_the_plan_setting_does_not_outlive_the_request guards that.
+    db.execute(text("SET LOCAL plan_cache_mode = force_custom_plan"))
     # One more than asked for: its presence says whether another page exists.
     rows = db.execute(query.order_by(StockMovement.id.desc()).limit(limit + 1)).all()
     next_cursor = None

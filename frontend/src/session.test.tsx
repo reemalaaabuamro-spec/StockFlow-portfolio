@@ -2,6 +2,7 @@ import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createQueryClient } from "./queryClient";
+import { QUIET_DASHBOARD } from "./testing";
 import { SessionProvider, useApiQuery, useSession } from "./session";
 
 const COMPANIES: Record<string, number> = { noor: 1, quds: 2 };
@@ -25,9 +26,10 @@ beforeEach(() => {
     }
     const company = (init.headers as Record<string, string>).Authorization.split(" ")[1];
     if (path === "/me") {
-      return json({ email: `admin@${company}`, role: "admin", organization: { id: COMPANIES[company], name: company } });
+      return json({ name: "Reem Abu Amro", email: `admin@${company}`, role: "admin", organization: { id: COMPANIES[company], name: company } });
     }
     if (expired) return json({ detail: "Invalid or missing token" }, 401);
+    if (path === "/dashboard") return json(QUIET_DASHBOARD);
     if (delayNext) {
       delayNext = false;
       await new Promise<void>((release) => (holdWarehouses = release));

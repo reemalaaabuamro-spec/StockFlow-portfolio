@@ -45,7 +45,7 @@ erDiagram
 | Table | Columns | Unique / check |
 |---|---|---|
 | organizations | id, name, created_at | |
-| users | id, email, password_hash, confirmed_at, confirm_code_hash, confirm_expires_at, confirm_sent_at | unique(email); unique(confirm_code_hash) |
+| users | id, email, name, password_hash, confirmed_at, confirm_code_hash, confirm_expires_at, confirm_sent_at | unique(email); unique(confirm_code_hash) |
 | memberships | organization_id, user_id, role | PK(organization_id, user_id); role in admin, manager, employee |
 | suppliers | id, organization_id, name, email, phone, deleted_at | unique(organization_id, name) among live ones; unique(organization_id, id) |
 | products | id, organization_id, supplier_id, sku, name, price | unique(organization_id, sku); price >= 0; (organization_id, supplier_id) refers to suppliers |

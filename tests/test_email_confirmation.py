@@ -18,7 +18,7 @@ EMAIL = "boss@acme.example.com"
 
 
 def sign_up(client, email=EMAIL, name="Acme", password=PASSWORD):
-    return client.post("/auth/register", json={"organization_name": name, "email": email, "password": password})
+    return client.post("/auth/register", json={"organization_name": name, "name": "Reem", "email": email, "password": password})
 
 
 def login(client, email=EMAIL, password=PASSWORD):
@@ -226,7 +226,7 @@ def test_an_invitation_is_emailed_and_its_owner_is_confirmed_by_it(client, regis
     assert made["emailed"] is True and message.to == "sami@acme.example.com"
     assert code_in(message) == made["code"] and "/join#code=" in message.body
     assert 'join "Acme" on StockFlow as manager' in message.body
-    joined = client.post("/invitations/accept", json={"code": made["code"], "email": "sami@acme.example.com",
+    joined = client.post("/invitations/accept", json={"code": made["code"], "name": "Sami", "email": "sami@acme.example.com",
                                                        "password": PASSWORD})
     assert joined.status_code == 201
     assert login(client, "sami@acme.example.com").status_code == 200  # no second email to open

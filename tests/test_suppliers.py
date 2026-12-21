@@ -25,7 +25,7 @@ def product(client, admin, sku="P-1", **extra):
 def member(client, register, admin, role):
     email = f"{role}@noor.example.com"
     code = client.post("/invitations", json={"email": email, "role": role}, headers=admin).json()["code"]
-    joined = client.post("/invitations/accept", json={"code": code, "email": email, "password": PASSWORD})
+    joined = client.post("/invitations/accept", json={"code": code, "name": "Sami", "email": email, "password": PASSWORD})
     return {"Authorization": f"Bearer {joined.json()['access_token']}"}
 
 

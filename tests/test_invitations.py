@@ -21,7 +21,7 @@ def invite(client, admin, email="sami@noor.example.com", role="employee"):
 
 
 def accept(client, code, email="sami@noor.example.com", **extra):
-    return client.post("/invitations/accept", json={"code": code, "email": email, "password": PASSWORD, **extra})
+    return client.post("/invitations/accept", json={"code": code, "name": "Sami", "email": email, "password": PASSWORD, **extra})
 
 
 def bearer(response):
@@ -99,7 +99,7 @@ def test_nobody_joins_without_a_valid_invitation(client, register):
 
 def test_registering_cannot_enter_an_existing_company(client, register):
     register("Noor", "admin@noor.example.com")
-    body = {"organization_name": "Noor", "email": "x@example.com", "password": PASSWORD}
+    body = {"organization_name": "Noor", "name": "X", "email": "x@example.com", "password": PASSWORD}
     for extra in ({"organization_id": 1}, {"role": "admin"}):
         assert client.post("/auth/register", json={**body, **extra}).status_code == 422
     # The same name only makes another, empty company.
@@ -148,7 +148,7 @@ def test_a_used_invitation_cannot_be_revoked(client, register):
 
 def test_ten_accepts_at_once_make_one_account(client, register):
     admin = register("Noor", "admin@noor.example.com")
-    body = {"code": invite(client, admin)["code"], "email": "sami@noor.example.com", "password": PASSWORD}
+    body = {"code": invite(client, admin)["code"], "name": "Sami", "email": "sami@noor.example.com", "password": PASSWORD}
     before = people()
     blocked = text(
         "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"

@@ -57,7 +57,7 @@ POLICY = {
     ("GET", "/stock-movements"): (EVERYONE, lambda w: {"params": {"product_id": w["product"]}}, 404),
     ("POST", "/orders"): (EVERYONE, lambda w: {"json": ORDER(w), "headers": with_key({})}, 404),
     ("GET", "/orders"): (EVERYONE, lambda w: {}, "empty"),
-    ("GET", "/orders/summary"): (EVERYONE, lambda w: {}, 200),  # B counts B's own, see test_frontend_api
+    ("GET", "/dashboard"): (EVERYONE, lambda w: {}, 200),  # B counts B's own, see test_dashboard
     ("GET", "/orders/{order_id}"): (EVERYONE, lambda w: {}, 404),
     ("POST", "/orders/{order_id}/resolve"): (ADMINS, lambda w: {"json": {"outcome": "failed"}}, 404),
     ("POST", "/orders/{order_id}/shipping/retry"): (ADMINS, lambda w: {"json": {"note": "again"}}, 404),
@@ -116,7 +116,7 @@ def world(client, register, tmp_path, monkeypatch):
         db.add(invitation)
         tokens = {}
         for role in EVERYONE:
-            user = User(email=f"{role}2@noor.example.com", password_hash="-")
+            user = User(email=f"{role}2@noor.example.com", name=role.title(), password_hash="-")
             db.add(user)
             db.flush()
             db.add(Membership(organization_id=org, user_id=user.id, role=role))

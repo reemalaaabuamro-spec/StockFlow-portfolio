@@ -4,6 +4,7 @@ import { ApiError, request, type RequestOptions } from "./api";
 
 export interface Me {
   email: string;
+  name: string;
   role: "admin" | "manager" | "employee";
   organization: { id: number; name: string };
 }

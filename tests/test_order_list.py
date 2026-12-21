@@ -295,3 +295,22 @@ def test_building_an_index_does_not_stop_writes(client, register, before, index)
     with engine.connect() as db:
         valid = text("SELECT indisvalid FROM pg_index WHERE indexrelid = CAST(:name AS regclass)")
         assert db.execute(valid, {"name": index}).scalar() is True
+
+
+def test_several_statuses_in_one_list(client, register):
+    headers, warehouse, (first, _) = admin_shop(client, register)
+    a, b, c, d = (place(client, headers, warehouse, {first: 1}) for _ in range(4))
+    for order_id, status in ((a, "paid"), (b, "shipping_pending"), (c, "shipped"), (d, "payment_failed")):
+        execute("UPDATE orders SET status = :s WHERE id = :id", s=status, id=order_id)
+
+    assert ids(client, headers, status=["paid", "shipping_pending"]) == [b, a]
+    assert ids(client, headers, status=["shipping_pending", "paid", "paid"]) == [b, a]  # order and repeats do not matter
+    assert ids(client, headers, status=["paid"]) == [a]
+    assert walk(client, headers, status=["paid", "shipping_pending", "shipped"], limit=2) == [[c, b], [a]]
+    first_page = page(client, headers, status=["paid", "shipping_pending"], limit=1)
+    # The cursor belongs to the set, however it is written, and to nothing else.
+    same = client.get("/orders", params={"status": ["shipping_pending", "paid"], "cursor": first_page["next_cursor"]}, headers=headers)
+    assert same.status_code == 200 and [row["id"] for row in same.json()["items"]] == [a]
+    for params in ({"status": ["paid"]}, {"status": ["paid", "shipped"]}, {}):
+        assert client.get("/orders", params={**params, "cursor": first_page["next_cursor"]}, headers=headers).status_code == 422
+    assert client.get("/orders", params={"status": ["paid", "lost"]}, headers=headers).status_code == 422

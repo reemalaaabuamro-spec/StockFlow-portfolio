@@ -1,4 +1,4 @@
-import { Building2, Mail } from "lucide-react";
+import { Building2, Mail, User } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { request } from "@/api";
@@ -8,6 +8,7 @@ import { ErrorMessage } from "./ErrorMessage";
 
 export function RegisterPage() {
   const [organization, setOrganization] = useState("");
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -20,7 +21,7 @@ export function RegisterPage() {
     setPending(true);
     try {
       // No token comes back: the account exists, but it cannot sign in before the address is confirmed.
-      await request("/auth/register", { method: "POST", body: { organization_name: organization, email, password } });
+      await request("/auth/register", { method: "POST", body: { organization_name: organization, name, email, password } });
       setSentTo(email);
     } catch (failure) {
       setError((failure as Error).message);
@@ -46,6 +47,7 @@ export function RegisterPage() {
       <form onSubmit={submit} className="flex flex-col gap-5">
         <Field id="organization" label="Company name" icon={Building2} autoComplete="organization" maxLength={200}
           value={organization} onChange={setOrganization} />
+        <Field id="name" label="Your name" icon={User} autoComplete="name" maxLength={100} value={name} onChange={setName} />
         <Field id="email" label="Email" icon={Mail} type="email" autoComplete="username" placeholder="you@company.com"
           value={email} onChange={setEmail} />
         <PasswordField {...NEW_PASSWORD} value={password} onChange={setPassword} />

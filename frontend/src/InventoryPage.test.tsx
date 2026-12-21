@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
-import { signIn } from "./testing";
+import { QUIET_DASHBOARD, signIn } from "./testing";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const WAREHOUSES: Record<string, { id: number; name: string }[]> = {
@@ -29,8 +29,9 @@ beforeEach(() => {
     }
     const company = (init.headers as Record<string, string>).Authorization.split(" ")[1];
     if (path === "/me") {
-      return json({ email: `admin@${company}.example.com`, role: "admin", organization: { id: company === "noor" ? 1 : 2, name: company } });
+      return json({ name: "Reem Abu Amro", email: `admin@${company}.example.com`, role: "admin", organization: { id: company === "noor" ? 1 : 2, name: company } });
     }
+    if (path === "/dashboard") return json(QUIET_DASHBOARD);
     if (path === "/warehouses") return json(WAREHOUSES[company]);
     const id = Number(path.split("/")[2]);
     if (!WAREHOUSES[company].some((w) => w.id === id)) return json({ detail: "Warehouse not found" }, 404);

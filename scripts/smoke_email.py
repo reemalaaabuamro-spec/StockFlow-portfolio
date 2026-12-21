@@ -25,7 +25,7 @@ def main():
     address = f"smoke-{uuid.uuid4().hex[:10]}@smoke.example.com"
     password = "smoke-pass-123"
     with httpx.Client(timeout=15, trust_env=False) as http:
-        registered = http.post(f"{API}/auth/register", json={"organization_name": "Smoke", "email": address, "password": password})
+        registered = http.post(f"{API}/auth/register", json={"organization_name": "Smoke", "name": "Smoke", "email": address, "password": password})
         if registered.status_code != 202 or "access_token" in registered.text:
             fail(f"register answered {registered.status_code}: {registered.text[:200]}")
         before = http.post(f"{API}/auth/login", json={"email": address, "password": password})

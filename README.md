@@ -179,7 +179,8 @@ The benchmarks are separate from Docker and run on the computer itself:
 | [0014](docs/adr/0014-suppliers.md) | Suppliers, an optional link, soft delete |
 | [0015](docs/adr/0015-product-search.md) | Product search without an index |
 | [0016](docs/adr/0016-email-confirmation.md) | Confirming email addresses |
-| [0017](docs/adr/0017-stock-movement-history.md) | Stock movement history: two indexes, no prepared statements |
+| [0017](docs/adr/0017-stock-movement-history.md) | Stock movement history: two indexes, a custom plan for one query |
+| [0018](docs/adr/0018-dashboard.md) | The dashboard: one endpoint, counts only where an index makes them cheap |
 
 Incident report: [a burst of orders froze the API](docs/incidents/0001-connection-pool-starvation.md).
 
@@ -198,9 +199,17 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
   company (20,000 products) the worst case, a word that matches nothing, took about 20 ms in the database; most
   companies are far smaller ([ADR 0015](docs/adr/0015-product-search.md)). The stock page has no search.
 - **The stock history asks for one product or one warehouse, never both, and never the whole company.** A
-  warehouse with a very long history is the weakest case. The API runs without server-side prepared statements
-  (every statement is planned each time) because a generic plan made that query 20x slower
-  ([ADR 0017](docs/adr/0017-stock-movement-history.md)); the other endpoints were not measured for this.
+  warehouse with a very long history is the weakest case. That query tells PostgreSQL to plan it for its values
+  (`SET LOCAL plan_cache_mode`), because a generic plan made it 25-30x slower; turning prepared statements off for
+  the whole API was measured and made `POST /orders` about 9 % slower, so it was not kept
+  ([ADR 0017](docs/adr/0017-stock-movement-history.md)).
+- **Low stock means fewer than 10 pieces in one warehouse, for every product.** A product that was never received is
+  not counted. Next step: a threshold per product ([ADR 0018](docs/adr/0018-dashboard.md)). The Active and Shipped
+  tabs of the order list show no count, on purpose: counting them would read every order of the company.
+- **Closing a payment conflict does not move its order.** The order stays `payment_conflict` for good, its
+  shipment stays on hold, and it keeps counting under "Needs attention" although nobody can do anything more
+  ([ADR 0008](docs/adr/0008-payment-webhooks.md), [ADR 0018](docs/adr/0018-dashboard.md)). Next step: the admin
+  chooses Continue or Cancel when closing.
 - No limit on login attempts and no rate limiting. More in [docs/security.md](docs/security.md).
 - A program that walks the list with the cursor can miss an order that was committed late
   ([ADR 0010](docs/adr/0010-order-list-pagination.md)).
@@ -211,7 +220,7 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
 - The web page cannot list past CSV imports, because the API has no such endpoint. An import is reachable
   only by its address (`/import?job=3`).
 - No monitoring, request ids or alerts; no backup and restore practice; nothing is deployed; no HTTPS.
-- Not built: a dashboard, expiry of reservations, removing a member or changing
+- Not built: expiry of reservations, removing a member or changing
   a role, linting in CI.
 - Payments and shipping are simulated. All data is synthetic.
 

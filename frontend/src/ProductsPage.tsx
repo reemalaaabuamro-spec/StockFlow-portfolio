@@ -32,7 +32,7 @@ interface Product {
 function useRefresh() {
   const scoped = useScopedKey();
   const queryClient = useQueryClient();
-  return () => Promise.all(["products", "stock"].map((key) => queryClient.invalidateQueries({ queryKey: scoped(key) })));
+  return () => Promise.all(["products", "stock", "dashboard"].map((key) => queryClient.invalidateQueries({ queryKey: scoped(key) })));
 }
 
 function ProductForm({ product, onDone }: { product: Product | null; onDone: () => void }) {

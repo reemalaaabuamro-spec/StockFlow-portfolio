@@ -1,6 +1,7 @@
-# ADR 0017: stock movement history, two indexes, no prepared statements
+# ADR 0017: stock movement history, two indexes, a custom plan for one query
 
-Date: 2026-12-21. Status: accepted.
+Date: 2026-12-21. Status: accepted. (The first version of this ADR turned prepared statements off for the whole API.
+Measuring that on the other endpoints showed a cost, so it was replaced by a setting for this one query. See below.)
 
 ## Context
 
@@ -18,40 +19,53 @@ movements), 5 medium (60,000 each), 94 small (3,000 each), about 820,000 movemen
   company's product or warehouse is 404, never an empty list. Movements of a deleted product stay readable.
 - **Two indexes** (migration 0016, built `CONCURRENTLY`): `stock_movements (organization_id, stock_id, id DESC)` and
   `stock (organization_id, product_id)`.
-- **No server-side prepared statements** (`prepare_threshold=None` in `app/db.py`).
+- **`SET LOCAL plan_cache_mode = force_custom_plan`** at the start of that query's transaction (and nowhere else).
 
-## Measurements (database only, laptop, p50, giant company)
+## Measurements (database only, laptop, p50 in ms)
 
-| | no index | both indexes, prepared statements on | both indexes, off |
+| | no index | both indexes | both indexes + custom plan |
 |---|---|---|---|
-| product, first page | 45-80 ms | 0.5-1.4 ms | 1.5 ms |
-| warehouse, first page | 3 ms | 80-120 ms | 5 ms |
-| small company, product | 30-37 ms | 0.4-1.9 ms | 1.4 ms |
-| small company, warehouse | 32-38 ms | 5-9 ms | 11 ms |
+| giant, product, first page | 45 | 1.0-1.5 | 0.7-1.0 |
+| small, product, first page | 25-35 | 0.4-0.7 | 0.6-1.4 |
+| giant, warehouse, first page | 2-3 | **62-74** | 1.9-2.6 |
+| medium, warehouse, first page | 1.3-2.3 | **40-55** | 1.3-2.5 |
+| small, warehouse, first page | 25-27 | 4.4-4.9 | 4.4-4.7 |
 
-- Without an index the product query reads the whole table: its cost follows the movements of **all** companies,
-  so a small company pays for its neighbours (30 ms for 6 rows). With the indexes it follows its own history.
-- Neither index alone is enough: `stock_movements (org, stock_id, id DESC)` alone gave 7-10 ms, `stock (org, product_id)`
-  alone changed nothing, `(org, id DESC)` on movements did nothing the primary key was not already doing.
-- **The surprise:** with the indexes and psycopg's default, the warehouse query got 20-30x slower than without them.
-  After 5 runs psycopg prepares a statement and PostgreSQL may switch to one *generic* plan that ignores the values.
-  For a warehouse with 8,000 stock rows that plan collects every movement of the warehouse (48,000) and sorts them
-  (70-160 ms, see the plans in the report). The same query with its values known walks the ids newest first and
-  stops after 51 rows. Turning prepared statements off gives the good plan every time: warehouse 5 ms.
-- Writes: one order adds 3 movement rows. A committed order cost 7.0-8.0 ms without and 7.1-8.3 ms with the indexes
-  (the commit dominates, runs differ by more than the indexes do); a bare row without a commit cost 300-350 µs in
-  both. Indexes: 25.9 MB + 2.9 MB for 820,000 movements. Not measured through HTTP.
+- Without an index the product query reads the whole table, so its cost follows the movements of **all** companies:
+  a small company with 6 rows to show waits 25-35 ms because of its neighbours. With the indexes it follows its own
+  history. Neither index alone is enough (`stock_movements` index alone: 4.5 ms for the giant company; `stock`
+  index alone changed nothing; `(organization_id, id DESC)` on movements did nothing the primary key was not doing).
+- **The trap:** with the indexes, the warehouse query of the giant company got 25-30x slower (2 ms to 62-74 ms). After
+  5 runs psycopg prepares a statement and PostgreSQL may switch to one *generic* plan that ignores the values. For a
+  warehouse with 8,000 stock rows that plan collects every movement of the warehouse (48,000) and sorts them (see the
+  plans in the report). With the values known, the plan walks the ids newest first and stops after 51 rows.
+- Writes: one order adds 3 movement rows. A committed order cost 5.3-6.1 ms without the indexes and 5.7-8.1 ms with
+  them; single runs of 8-10 ms also happened. The commit dominates and runs differ by more than the indexes do; a bare
+  row without a commit cost 220-250 µs without and 220-300 µs with. Indexes: 25.9 MB + 2.9 MB for 820,000 movements.
+  Not measured through HTTP.
+
+## Alternatives
+
+- **Turn prepared statements off for the whole API** (`prepare_threshold=None`). This was the first decision, and it
+  fixes the plan (warehouse 2 ms). Then [scripts/bench_prepare.py](../../scripts/bench_prepare.py)
+  ([report](../perf/prepared-statements.md)) measured the other endpoints through HTTP on the benchmark database
+  (6 runs alternating, 3 passes each): `GET /orders` first page, giant company, was unchanged (p50 7.9 ms off, 7.7 ms
+  on); the small company too (7.7 and 8.2). **`POST /orders` got slower: p50 23.6 ms off against 21.7 ms on, the median
+  of 9 passes each, about 9 %**, the ranges only touching (22.3-25.2 against 20.6-22.9). Every statement of an order is
+  planned each time. A cost on the busiest write to protect one rare read is the wrong trade, so it was not kept.
+- **A `warehouse_id` column on movements with an index `(organization_id, warehouse_id, id DESC)`:** fast without any
+  setting, but it duplicates data and needs a backfill. Ready to adopt if the setting ever proves not enough.
+- **Keeping the generic plan and living with 60-130 ms for a big warehouse:** it is an occasional screen, but the cause
+  is known and the fix costs one statement.
 
 ## Consequences
 
-- `prepare_threshold=None` applies to every query of the API. Cost: each statement is planned each time (planning
-  took 0.2-0.5 ms in the plans above). Benefit: no query can fall into a bad generic plan, and PgBouncer in
-  transaction mode would work. Not measured on the other endpoints.
-- A warehouse with a huge history is the weakest case: 5 ms for the first page with the right plan, and only because the plan is the right one. Test `test_the_indexes_exist_and_prepared_statements_are_off` guards both settings.
-- Alternatives not taken: a `warehouse_id` column on movements with an index `(organization_id, warehouse_id, id DESC)`
-  (fast, but duplicates data and needs a backfill); keeping prepared statements and rewriting the warehouse query.
+- The history endpoint sends one extra, tiny statement. Tests check that it comes before the read
+  (`test_the_history_is_planned_for_its_values_before_it_is_read`) and that the indexes exist and are valid.
+- A warehouse with a very long history is still the weakest case (about 2 ms for the first page here, and a deep page
+  walks as far as it has to); a company with far more movements than these should be measured again.
 
 ## Revisit when
 
-A company's history makes a first page slow, or the "both filters" question appears (one product in one warehouse),
-or other endpoints show the cost of planning each statement.
+A company's history makes a first page slow, or "one product in one warehouse" is needed (both filters), or the
+`warehouse_id` column becomes the simpler choice.

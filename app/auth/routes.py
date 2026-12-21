@@ -9,7 +9,9 @@ from app.auth.confirmation import (
     RESEND_AFTER, VALID_FOR, confirmation_message, new_code, require_mail,
 )
 from app.auth.models import Membership, Organization, User
-from app.auth.security import check_password, code_hash, create_token, current_membership, hash_password
+from app.auth.security import (
+    PersonName, check_password, code_hash, create_token, current_membership, hash_password,
+)
 from app.db import get_db
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -22,6 +24,7 @@ class RegisterIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     organization_name: str = Field(min_length=1, max_length=200)
+    name: PersonName
     email: EmailStr
     # bcrypt accepts at most 72 bytes.
     password: str = Field(min_length=8, max_length=72, pattern=r"^[ -~]+$")
@@ -59,7 +62,7 @@ def register(data: RegisterIn, background: BackgroundTasks, db: Session = Depend
         forget_unconfirmed(db, existing.User)
     organization = Organization(name=data.organization_name)
     user = User(
-        email=email, password_hash=password_hash, confirm_code_hash=code_hash(code),
+        email=email, name=data.name, password_hash=password_hash, confirm_code_hash=code_hash(code),
         confirm_expires_at=func.now() + VALID_FOR, confirm_sent_at=func.now(),
     )
     try:
@@ -108,8 +111,10 @@ def me(membership: Membership = Depends(current_membership), db: Session = Depen
     """Who the token belongs to. The frontend uses the role only to decide what to show:
     every endpoint checks it again."""
     organization = db.get(Organization, membership.organization_id)
+    user = db.get(User, membership.user_id)
     return {
-        "email": db.get(User, membership.user_id).email,
+        "email": user.email,
+        "name": user.name,
         "role": membership.role,
         "organization": {"id": organization.id, "name": organization.name},
     }

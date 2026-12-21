@@ -1,11 +1,13 @@
 import hashlib
 import os
 from datetime import datetime, timedelta, timezone
+from typing import Annotated
 
 import bcrypt
 import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import StringConstraints
 from sqlalchemy.orm import Session
 
 from app.auth.models import Membership
@@ -16,6 +18,12 @@ if len(SECRET_KEY) < 32:
     raise RuntimeError("SECRET_KEY must be at least 32 characters")
 
 bearer = HTTPBearer(auto_error=False)
+
+
+# A person's name: one line, no control characters (the database refuses NUL, and a newline would break an email).
+PersonName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00-\x1f\x7f]+$")
+]
 
 
 def hash_password(password: str) -> str:

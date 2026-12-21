@@ -1231,6 +1231,30 @@
         }
       }
     },
+    "/dashboard": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Dashboard",
+        "operationId": "dashboard_dashboard_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/orders": {
       "post": {
         "tags": [
@@ -1292,7 +1316,7 @@
           "orders"
         ],
         "summary": "List Orders",
-        "description": "Newest first. Send next_cursor back to get the following page; null means there is none.\nItems are not included, see GET /orders/{id}.",
+        "description": "Newest first. Send next_cursor back to get the following page; null means there is none.\nstatus may be repeated (?status=paid&status=shipping_pending): the orders in any of them.\nItems are not included, see GET /orders/{id}.",
         "operationId": "list_orders_orders_get",
         "security": [
           {
@@ -1307,17 +1331,20 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "payment_pending",
-                    "paid",
-                    "payment_failed",
-                    "payment_review",
-                    "payment_conflict",
-                    "shipping_pending",
-                    "shipped",
-                    "shipping_review"
-                  ],
-                  "type": "string"
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "payment_pending",
+                      "paid",
+                      "payment_failed",
+                      "payment_review",
+                      "payment_conflict",
+                      "shipping_pending",
+                      "shipped",
+                      "shipping_review"
+                    ],
+                    "type": "string"
+                  }
                 },
                 {
                   "type": "null"
@@ -1376,31 +1403,6 @@
             }
           }
         }
-      }
-    },
-    "/orders/summary": {
-      "get": {
-        "tags": [
-          "orders"
-        ],
-        "summary": "Summary",
-        "description": "What needs a person. Other statuses are not counted: they have no index, so counting them\nwould read every order of the company.",
-        "operationId": "summary_orders_summary_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
       }
     },
     "/orders/{order_id}": {
@@ -1951,6 +1953,13 @@
             "minLength": 1,
             "title": "Code"
           },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Name"
+          },
           "email": {
             "type": "string",
             "format": "email",
@@ -1968,6 +1977,7 @@
         "type": "object",
         "required": [
           "code",
+          "name",
           "email",
           "password"
         ],
@@ -2246,6 +2256,13 @@
             "minLength": 1,
             "title": "Organization Name"
           },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Name"
+          },
           "email": {
             "type": "string",
             "format": "email",
@@ -2263,6 +2280,7 @@
         "type": "object",
         "required": [
           "organization_name",
+          "name",
           "email",
           "password"
         ],

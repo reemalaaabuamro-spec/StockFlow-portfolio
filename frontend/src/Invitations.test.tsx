@@ -31,7 +31,7 @@ beforeEach(() => {
     if (pathname === "/auth/register") return json({ detail: "Check your email to confirm the address." }, 202);
     if (pathname === "/auth/resend-confirmation") return json({ detail: "If this address is waiting for confirmation, an email is on its way." }, 202);
     if (["/auth/login", "/invitations/accept"].includes(pathname)) return json({ access_token: "t" }, 201);
-    if (pathname === "/me") return json({ email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
+    if (pathname === "/me") return json({ name: "Reem Abu Amro", email: "admin@noor.example.com", role: "admin", organization: { id: 1, name: "Noor" } });
     if (pathname === "/invitations" && method === "POST") {
       open = [invitation];
       return json({ ...invitation, code: "the-secret-code", emailed: true }, 201);
@@ -41,7 +41,7 @@ beforeEach(() => {
       return new Response(null, { status: 204 });
     }
     if (pathname === "/invitations") return json(open);
-    if (pathname === "/orders/summary") return json({ payment_review: 0, shipping_review: 0, open_conflicts: 0 });
+    if (pathname === "/dashboard") return json({ needs_attention: { payment_review: 0, shipping_review: 0, payment_conflict: 0, open_conflicts: 0 }, low_stock: { below: 10, count: 0 }, get_started: null });
     return json({ items: [], next_cursor: null });
   });
 });
@@ -70,13 +70,14 @@ test("registering asks to check the email and does not sign in; the email can be
   const user = start("/");
   await user.click(screen.getByRole("link", { name: "Create your company" }));
   await user.type(screen.getByLabelText("Company name"), "Noor");
+  await user.type(screen.getByLabelText("Your name"), "Reem");
   await user.type(screen.getByLabelText("Email"), "admin@noor.example.com");
   await user.type(screen.getByLabelText("Password"), "test-pass-123");
   await user.click(screen.getByRole("button", { name: "Create company" }));
 
   await screen.findByRole("heading", { name: "Check your email" });
   expect(screen.getByText(/admin@noor.example.com/)).toBeTruthy();
-  expect(posted("/auth/register")).toEqual({ organization_name: "Noor", email: "admin@noor.example.com", password: "test-pass-123" });
+  expect(posted("/auth/register")).toEqual({ organization_name: "Noor", name: "Reem", email: "admin@noor.example.com", password: "test-pass-123" });
   expect(sent.some((r) => r.path === "/me")).toBe(false); // nothing was signed in
 
   await user.click(screen.getByRole("button", { name: "Resend email" }));
@@ -86,12 +87,13 @@ test("registering asks to check the email and does not sign in; the email can be
 
 test("an invitation link sends its code with the address and password, and nothing else", async () => {
   const user = start("/join#code=the-secret-code");
+  await user.type(screen.getByLabelText("Your name"), "Sami");
   await user.type(screen.getByLabelText("Email"), "sami@noor.example.com");
   await user.type(screen.getByLabelText("Password"), "test-pass-123");
   await user.click(screen.getByRole("button", { name: "Join" }));
 
   await screen.findByRole("heading", { name: "Orders" });
-  expect(posted("/invitations/accept")).toEqual({ code: "the-secret-code", email: "sami@noor.example.com", password: "test-pass-123" });
+  expect(posted("/invitations/accept")).toEqual({ code: "the-secret-code", name: "Sami", email: "sami@noor.example.com", password: "test-pass-123" });
 });
 
 test("a link without a code offers no form", () => {

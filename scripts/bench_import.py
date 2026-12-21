@@ -113,7 +113,7 @@ def main():
     workdir = Path(tempfile.mkdtemp(prefix="bench-import-"))
     os.environ["IMPORT_DIR"] = str(workdir / "imports")
     with Session(engine) as db:
-        org, user = Organization(name="Bench"), User(email="bench@example.com", password_hash="x")
+        org, user = Organization(name="Bench"), User(email="bench@example.com", name="Bench", password_hash="x")
         db.add_all([org, user])
         db.flush()
         db.add(Membership(organization_id=org.id, user_id=user.id, role="admin"))

@@ -52,7 +52,7 @@ def register(client, mailbox):
 
     def make(name: str, email: str):
         password = "test-pass-123"
-        response = client.post("/auth/register", json={"organization_name": name, "email": email, "password": password})
+        response = client.post("/auth/register", json={"organization_name": name, "name": name.split()[0], "email": email, "password": password})
         assert response.status_code == 202, response.text
         message = [m for m in mailbox if m.to == email.lower()][-1]
         assert client.post("/auth/confirm", json={"code": code_in(message)}).status_code == 204

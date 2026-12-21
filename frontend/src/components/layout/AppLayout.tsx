@@ -1,44 +1,85 @@
-import { AlertTriangle, ClipboardList, LogOut, PlusCircle, Package, Tag, Truck, Upload, Users, Warehouse, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ClipboardList, LogOut, Package, PlusCircle, Tag, Truck, Upload, Users, Warehouse, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DEMO_COMPANIES, DEMO_PASSWORD, demoEmail, showDemoAccounts } from "@/demoAccounts";
-import { useSession } from "@/session";
+import { useApiQuery, useSession } from "@/session";
+import { greeting } from "@/lib/greeting";
+import type { Dashboard } from "@/components/DashboardTop";
 
 // A screen gets its link here when it exists. `roles` only tidies the menu: the server checks every request.
-const LINKS: { to: string; label: string; icon: LucideIcon; roles?: string[] }[] = [
-  { to: "/orders", label: "Orders", icon: ClipboardList },
-  { to: "/orders/new", label: "New order", icon: PlusCircle },
-  { to: "/inventory", label: "Stock", icon: Package },
-  { to: "/products", label: "Products", icon: Tag },
-  { to: "/suppliers", label: "Suppliers", icon: Truck },
-  { to: "/conflicts", label: "Conflicts", icon: AlertTriangle, roles: ["admin"] },
-  { to: "/import", label: "Import CSV", icon: Upload, roles: ["admin", "manager"] },
-  { to: "/team", label: "Team", icon: Users, roles: ["admin"] },
+// "New order" is not in the groups: it is the button above them.
+const GROUPS: { title: string; links: { to: string; label: string; icon: LucideIcon; roles?: string[] }[] }[] = [
+  {
+    title: "Operations",
+    links: [
+      { to: "/orders", label: "Orders", icon: ClipboardList },
+      { to: "/inventory", label: "Stock", icon: Package },
+    ],
+  },
+  {
+    title: "Catalog",
+    links: [
+      { to: "/products", label: "Products", icon: Tag },
+      { to: "/suppliers", label: "Suppliers", icon: Truck },
+      { to: "/import", label: "Import CSV", icon: Upload, roles: ["admin", "manager"] },
+    ],
+  },
+  {
+    title: "Admin",
+    links: [
+      { to: "/conflicts", label: "Conflicts", icon: AlertTriangle, roles: ["admin"] },
+      { to: "/team", label: "Team", icon: Users, roles: ["admin"] },
+    ],
+  },
 ];
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const role = useSession().session?.me.role ?? "";
+  // The same query as the home page, so the number is shared and costs nothing extra there. Admins only: it is their count.
+  const dashboard = useApiQuery<Dashboard>(["dashboard"], "/dashboard", { enabled: role === "admin" });
+  const conflicts = dashboard.data?.needs_attention.open_conflicts ?? 0;
   return (
     <div className="flex min-h-screen">
-      <aside className="sticky top-0 flex h-screen w-56 shrink-0 flex-col gap-1 bg-sidebar p-4 text-sidebar-foreground">
-        <p className="mb-6 flex items-center gap-2 px-2 text-xl font-bold text-white">
+      <aside className="sticky top-0 flex h-screen w-56 shrink-0 flex-col gap-1 overflow-y-auto bg-sidebar p-4 text-sidebar-foreground">
+        <p className="mb-5 flex items-center gap-2 px-2 text-xl font-bold text-white">
           <Warehouse className="size-6" /> StockFlow
         </p>
-        <nav className="flex flex-col gap-1">
-          {LINKS.filter((link) => !link.roles || link.roles.includes(role)).map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end
-              className={({ isActive }) =>
-                `flex items-center gap-3 rounded-lg px-3 py-2.5 font-medium transition-colors hover:bg-sidebar-active/70 hover:text-white ${isActive ? "bg-sidebar-active text-white" : ""}`
-              }
-            >
-              <Icon className="size-5" /> {label}
-            </NavLink>
-          ))}
+        <NavLink
+          to="/orders/new"
+          end
+          className="mb-3 flex items-center justify-center gap-2 rounded-xl bg-primary px-3 py-3 font-bold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+        >
+          <PlusCircle className="size-5" /> New order
+        </NavLink>
+        <nav className="flex flex-col gap-4">
+          {GROUPS.map(({ title, links }) => {
+            const shown = links.filter((link) => !link.roles || link.roles.includes(role));
+            if (shown.length === 0) return null;
+            return (
+              <div key={title} className="flex flex-col gap-1">
+                <p className="px-3 text-xs font-bold tracking-wider text-sidebar-foreground/60 uppercase">{title}</p>
+                {shown.map(({ to, label, icon: Icon }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 rounded-lg px-3 py-2.5 font-medium transition-colors hover:bg-sidebar-active/70 hover:text-white ${isActive ? "bg-sidebar-active text-white" : ""}`
+                    }
+                  >
+                    <Icon className="size-5" /> {label}
+                    {to === "/conflicts" && conflicts > 0 && (
+                      <span aria-label={`${conflicts} open`} className="ml-auto rounded-full bg-[#f08a3c] px-2 py-0.5 text-xs font-bold text-[#3a1a05] tabular-nums">
+                        {conflicts}
+                      </span>
+                    )}
+                  </NavLink>
+                ))}
+              </div>
+            );
+          })}
         </nav>
       </aside>
       <div className="min-w-0 flex-1">
@@ -70,11 +111,11 @@ function TopBar() {
       <div className="mr-auto">
         {session ? (
           <>
-            <p className="flex items-center gap-2 text-lg font-bold">
+            <p className="text-lg font-bold">{greeting(session.me.name)}</p>
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
               {session.me.organization.name}
-              <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold capitalize">{session.me.role}</span>
+              <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-foreground capitalize">{session.me.role}</span>
             </p>
-            <p className="text-sm text-muted-foreground">{session.me.email}</p>
           </>
         ) : (
           <p className="text-muted-foreground">Switching…</p>

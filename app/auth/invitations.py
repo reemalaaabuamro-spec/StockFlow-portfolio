@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app import mail
 from app.auth.models import Invitation, Membership, Organization, User
 from app.auth.routes import TokenOut
-from app.auth.security import code_hash, create_token, hash_password, require_role
+from app.auth.security import PersonName, code_hash, create_token, hash_password, require_role
 from app.db import get_db
 
 router = APIRouter(prefix="/invitations", tags=["invitations"])
@@ -56,6 +56,7 @@ class AcceptIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     code: str = Field(min_length=1, max_length=100)
+    name: PersonName
     email: EmailStr
     password: str = Field(min_length=8, max_length=72, pattern=r"^[ -~]+$")
 
@@ -156,7 +157,7 @@ def accept(data: AcceptIn, db: Session = Depends(get_db)):
         # One answer for unknown, used, expired, revoked and another address.
         raise HTTPException(404, "This invitation is not valid for this email address")
     # The code came to this address, so the address is confirmed.
-    user = User(email=email, password_hash=password_hash, confirmed_at=func.now())
+    user = User(email=email, name=data.name, password_hash=password_hash, confirmed_at=func.now())
     try:
         db.add(user)
         db.flush()

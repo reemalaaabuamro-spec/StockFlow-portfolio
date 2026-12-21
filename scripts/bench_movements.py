@@ -47,7 +47,10 @@ VARIANTS = {
         "CREATE INDEX ix_bench_a ON stock_movements (organization_id, stock_id, id DESC)",
         "CREATE INDEX ix_bench_s ON stock (organization_id, product_id)",
     ],
-    "none, no prepared statements": [],
+    "(org, stock, id desc) + stock (org, product), custom plans (SET plan_cache_mode)": [
+        "CREATE INDEX ix_bench_a ON stock_movements (organization_id, stock_id, id DESC)",
+        "CREATE INDEX ix_bench_s ON stock (organization_id, product_id)",
+    ],
     "stock (org, product) only": ["CREATE INDEX ix_bench_s ON stock (organization_id, product_id)"],
     "(org, id desc) + stock (org, product)": [
         "CREATE INDEX ix_bench_b ON stock_movements (organization_id, id DESC)",
@@ -56,7 +59,9 @@ VARIANTS = {
 }
 ORDER = ["none", "(org, stock, id desc)", "(org, id desc)", "both", "(org, stock, id desc) + stock (org, product)",
          "stock (org, product) only", "(org, stock, id desc) + stock (org, product), no prepared statements",
-         "none, no prepared statements", "none", "(org, stock, id desc) + stock (org, product)"]
+         "(org, stock, id desc) + stock (org, product), custom plans (SET plan_cache_mode)", "none",
+         "(org, stock, id desc) + stock (org, product)",
+         "(org, stock, id desc) + stock (org, product), custom plans (SET plan_cache_mode)"]
 REQUESTS, WARMUP = 30, 5
 WRITE_ORDERS = 200
 
@@ -83,6 +88,8 @@ def seed(server):
     command.upgrade(Config("alembic.ini"), "head")
     engine = create_engine(url.set(database=seed_db))
     with engine.begin() as db:
+        # Migration 0016 made the two indexes this script is about: start without them, the variants add them back.
+        db.execute(text("DROP INDEX IF EXISTS ix_stock_org_product, ix_stock_movements_org_stock_id"))
         db.execute(text("SELECT setseed(0.42)"))
         db.execute(text("CREATE TEMP TABLE tier (org int, products int, whs int, per int) ON COMMIT DROP"))
         for first, last, products, whs, per in TIERS:
@@ -157,6 +164,8 @@ def run(number, variant, reads, writes, sizes, counts, details):
     with engine.connect() as db:
         for sql in VARIANTS[variant]:
             db.execute(text(sql))
+        if "SET plan_cache_mode" in variant:  # what the endpoint does for its own transaction (ADR 0017)
+            db.execute(text("SET plan_cache_mode = force_custom_plan"))
         sizes[variant] = float(db.scalar(text(
             "SELECT coalesce(sum(pg_relation_size(indexrelid)), 0) FROM pg_index"
             " WHERE indexrelid::regclass::text LIKE 'ix_bench%'"))) / 1e6

@@ -54,7 +54,7 @@ function CloseForm({ conflict }: { conflict: Conflict }) {
   const scoped = useScopedKey();
   const queryClient = useQueryClient();
   const refresh = () =>
-    Promise.all(["conflicts", "summary"].map((name) => queryClient.invalidateQueries({ queryKey: scoped(name) })));
+    Promise.all(["conflicts", "dashboard"].map((name) => queryClient.invalidateQueries({ queryKey: scoped(name) })));
 
   const close = useMutation({
     mutationFn: () => api(`/payment-conflicts/${conflict.id}/close`, { method: "POST", body: { note } }),

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
-import { signIn } from "./testing";
+import { QUIET_DASHBOARD, signIn } from "./testing";
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers });
@@ -28,8 +28,9 @@ beforeEach(() => {
     const headers = init.headers as Record<string, string>;
     const company = headers.Authorization.split(" ")[1];
     if (pathname === "/me") {
-      return json({ email: `admin@${company}.example.com`, role: "admin", organization: { id: company === "noor" ? 1 : 2, name: company } });
+      return json({ name: "Reem Abu Amro", email: `admin@${company}.example.com`, role: "admin", organization: { id: company === "noor" ? 1 : 2, name: company } });
     }
+    if (pathname === "/dashboard") return json(QUIET_DASHBOARD);
     if (pathname === "/warehouses") return json([{ id: 1, name: "Main" }]);
     if (pathname.endsWith("/stock")) return json([{ product_id: 5, name: "Laptop", sku: "A-100", price: "500.00", quantity: 9 }]);
     if (pathname === "/orders" && init.method === "POST") {

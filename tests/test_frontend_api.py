@@ -25,7 +25,8 @@ def test_me_names_the_company_of_the_token(client, register):
         assert body["organization"]["name"] == name
         assert body["email"] == f"admin@{name.lower()}.example.com"
         assert body["role"] == "admin"
-        assert set(body) == {"email", "role", "organization"}
+        assert set(body) == {"email", "name", "role", "organization"}
+        assert body["name"] == name
 
 
 def test_stock_is_per_warehouse_and_lists_products_without_any(client, register):
@@ -52,29 +53,6 @@ def test_order_detail_has_total_and_time(client, register):
     detail = client.get(f"/orders/{order['id']}", headers=admin).json()
     assert detail["total_amount"] == "20.00"
     assert detail["created_at"]
-
-
-def test_summary_counts_only_what_needs_a_person_in_my_company(client, register):
-    noor = register("Noor", "admin@noor.example.com")
-    quds = register("Quds", "admin@quds.example.com")
-    warehouse, products = setup_shop(client, noor, {"A-1": 10})
-    body = {"warehouse_id": warehouse, "payment_token": "tok_ok",
-            "items": [{"product_id": products["A-1"], "quantity": 1}]}
-    ids = [client.post("/orders", json=body, headers=with_key(noor)).json()["id"] for _ in range(4)]
-    with Session(engine) as db:
-        for order_id, status in zip(ids, ("payment_review", "payment_review", "shipping_review", "shipped")):
-            db.get(Order, order_id).status = status
-        attempt = db.query(PaymentAttempt).filter_by(order_id=ids[0]).one()
-        conflict = dict(organization_id=attempt.organization_id, order_id=ids[0], attempt_id=attempt.id,
-                        claimed_outcome="succeeded", claimed_amount=1)
-        db.add(PaymentConflict(**conflict, reason="amount_mismatch"))
-        db.add(PaymentConflict(**conflict, reason="declined_after_success", closed_at=func.now()))
-        db.commit()
-
-    assert client.get("/orders/summary", headers=noor).json() == {
-        "payment_review": 2, "shipping_review": 1, "open_conflicts": 1}
-    assert client.get("/orders/summary", headers=quds).json() == {
-        "payment_review": 0, "shipping_review": 0, "open_conflicts": 0}
 
 
 def test_the_timeline_fills_as_the_order_moves(client, register):

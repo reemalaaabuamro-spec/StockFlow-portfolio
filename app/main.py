@@ -6,6 +6,7 @@ from app.auth.routes import me_router
 from app.catalog.suppliers import router as suppliers_router
 from app.auth.routes import router as auth_router
 from app.catalog.routes import router as catalog_router
+from app.dashboard import router as dashboard_router
 from app.guards import protect
 from app.health import router as health_router
 from app.imports.routes import router as imports_router
@@ -25,6 +26,7 @@ app.include_router(suppliers_router)
 app.include_router(catalog_router)
 app.include_router(inventory_router)
 app.include_router(movements_router)
+app.include_router(dashboard_router)
 app.include_router(orders_router)
 app.include_router(imports_router)
 app.include_router(payments_router)

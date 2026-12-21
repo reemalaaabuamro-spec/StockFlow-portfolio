@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { createQueryClient } from "./queryClient";
 import { SessionProvider } from "./session";
-import { signIn } from "./testing";
+import { QUIET_DASHBOARD, signIn } from "./testing";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const ACME = { id: 7, name: "Acme Parts", email: "orders@acme.example.com", phone: null };
@@ -34,7 +34,8 @@ beforeEach(() => {
     const method = init.method ?? "GET";
     const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
     if (pathname === "/auth/login") return json({ access_token: "t" });
-    if (pathname === "/me") return json({ email: "x@noor.example.com", role, organization: { id: 1, name: "Noor" } });
+    if (pathname === "/me") return json({ name: "Reem Abu Amro", email: "x@noor.example.com", role, organization: { id: 1, name: "Noor" } });
+    if (pathname === "/dashboard") return json(QUIET_DASHBOARD);
     if (method !== "GET") {
       sent.push({ method, path: pathname, body });
       if (refuse) return json({ detail: refuse.detail }, refuse.status);

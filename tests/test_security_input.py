@@ -58,7 +58,7 @@ def test_injection_is_stored_as_plain_text_or_refused(client, shop, payload):
     login = client.post("/auth/login", json={"email": "admin@noor.example.com", "password": payload})
     assert login.status_code == 401
     registered = client.post("/auth/register", json={
-        "organization_name": payload, "email": "b@quds.example.com", "password": "test-pass-123"})
+        "organization_name": payload, "name": "Reem", "email": "b@quds.example.com", "password": "test-pass-123"})
     assert registered.status_code == 202
 
     cell = '"' + payload.replace('"', '""') + '"'
@@ -76,7 +76,7 @@ def test_broken_values_are_refused_without_a_server_error(client, shop):
     calls = [
         ("POST", "/products", {"json": {"sku": "a\x00b", "name": "n", "price": "1"}}),
         ("POST", "/warehouses", {"json": {"name": "a\x00b"}}),
-        ("POST", "/auth/register", {"json": {"organization_name": "a\x00b", "email": "z@x.example.com",
+        ("POST", "/auth/register", {"json": {"organization_name": "a\x00b", "name": "Reem", "email": "z@x.example.com",
                                             "password": "test-pass-123"}}),
         ("POST", "/orders", {"json": {"warehouse_id": huge, "payment_token": "t", "items": item}}),
         ("POST", "/orders", {"json": {"warehouse_id": warehouse, "payment_token": "a\x00b",
@@ -93,7 +93,7 @@ def test_broken_values_are_refused_without_a_server_error(client, shop):
 
 
 def test_an_invalid_request_does_not_echo_what_was_sent(client):
-    response = client.post("/auth/register", json={"organization_name": "x", "email": "a@x.example.com",
+    response = client.post("/auth/register", json={"organization_name": "x", "name": "Reem", "email": "a@x.example.com",
                                                    "password": "short7!"})
     assert response.status_code == 422 and "short7!" not in response.text
     assert response.json()["detail"][0]["loc"] == ["body", "password"]

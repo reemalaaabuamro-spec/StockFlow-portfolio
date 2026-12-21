@@ -73,8 +73,8 @@ def seed(scale: float):
         run("INSERT INTO organizations (id, name) SELECT org, 'Company ' || org FROM tier ORDER BY org")
         run("INSERT INTO warehouses (id, organization_id, name) SELECT org, org, 'Main' FROM tier ORDER BY org")
         run(
-            "INSERT INTO users (email, password_hash, confirmed_at) SELECT"
-            " CASE WHEN n = 1 THEN 'admin' ELSE 'user' || n END || '@org' || org || '.example.com', :hash, now()"
+            "INSERT INTO users (email, name, password_hash, confirmed_at) SELECT"
+            " CASE WHEN n = 1 THEN 'admin' ELSE 'user' || n END || '@org' || org || '.example.com', 'User ' || n, :hash, now()"
             " FROM tier, generate_series(1, users) n ORDER BY org, n",
             hash=hash_password("bench-pass-123"),
         )

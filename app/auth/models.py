@@ -19,6 +19,7 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True)
+    name: Mapped[str] = mapped_column(String(100))  # what the greeting says; typed when registering or joining
     password_hash: Mapped[str] = mapped_column(String(100))
     # NULL until the owner opened the link sent to the address (app/auth/confirmation.py).
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

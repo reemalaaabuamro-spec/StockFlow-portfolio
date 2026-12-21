@@ -20,6 +20,7 @@ from app.inventory import service as inventory
 from app.inventory.models import Warehouse
 
 PASSWORD = "demo-pass-123"
+NAMES = {"admin": "Layla", "manager": "Omar", "employee": "Sami"}  # synthetic first names, for the greeting
 COMPANIES = {"noor": "Noor", "quds": "Quds"}
 # Different names per company, so that isolation can be seen on screen. The same SKUs on purpose:
 # a SKU is unique within a company only.
@@ -37,7 +38,7 @@ def seed_company(db: Session, slug: str, name: str) -> bool:
     db.flush()
     password_hash = hash_password(PASSWORD)
     for role in ("admin", "manager", "employee"):
-        user = User(email=f"{role}@{slug}.example.com", password_hash=password_hash, confirmed_at=func.now())  # no email step for the demo
+        user = User(email=f"{role}@{slug}.example.com", name=NAMES[role], password_hash=password_hash, confirmed_at=func.now())  # no email step for the demo
         db.add(user)
         db.flush()
         db.add(Membership(organization_id=organization.id, user_id=user.id, role=role))

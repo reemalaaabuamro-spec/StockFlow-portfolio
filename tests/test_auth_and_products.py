@@ -18,7 +18,7 @@ def test_duplicate_email_is_rejected(client, register):
     register("Noor", "admin@noor.example.com")
     response = client.post(
         "/auth/register",
-        json={"organization_name": "Other", "email": "ADMIN@noor.example.com", "password": "test-pass-123"},
+        json={"organization_name": "Other", "name": "Other", "email": "ADMIN@noor.example.com", "password": "test-pass-123"},
     )
     assert response.status_code == 409
 

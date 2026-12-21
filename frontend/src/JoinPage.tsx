@@ -1,4 +1,4 @@
-import { Mail } from "lucide-react";
+import { Mail, User } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { AuthLayout, Field, NEW_PASSWORD, PasswordField, SubmitButton } from "@/components/AuthLayout";
@@ -12,6 +12,7 @@ export function JoinPage() {
   const { hash } = useLocation();
   const navigate = useNavigate();
   const [code] = useState(() => new URLSearchParams(hash.slice(1)).get("code"));
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +25,7 @@ export function JoinPage() {
     event.preventDefault();
     setError(null);
     try {
-      await authenticate("/invitations/accept", { code, email, password });
+      await authenticate("/invitations/accept", { code, name, email, password });
     } catch (failure) {
       setError((failure as Error).message);
     }
@@ -35,6 +36,7 @@ export function JoinPage() {
       <ErrorMessage error={error ? { message: error } : null} />
       {code ? (
         <form onSubmit={submit} className="flex flex-col gap-5">
+          <Field id="name" label="Your name" icon={User} autoComplete="name" maxLength={100} value={name} onChange={setName} />
           <Field id="email" label="Email" icon={Mail} type="email" autoComplete="username" placeholder="you@company.com"
             value={email} onChange={setEmail} />
           <PasswordField {...NEW_PASSWORD} value={password} onChange={setPassword} />

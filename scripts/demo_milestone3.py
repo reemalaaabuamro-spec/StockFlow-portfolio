@@ -90,7 +90,7 @@ def main():
         wait_until("the provider", lambda: provider.get("/_ledger").status_code == 200)
         wait_until("the API", lambda: api.get("/docs").status_code == 200)
 
-        account = {"organization_name": "Demo", "email": "admin@demo.example.com", "password": "demo-pass-123"}
+        account = {"organization_name": "Demo", "name": "Demo", "email": "admin@demo.example.com", "password": "demo-pass-123"}
         api.post("/auth/register", json=account).raise_for_status()
         with create_engine(test_url).begin() as db:
             db.execute(text("UPDATE users SET confirmed_at = now() WHERE email = :e"), {"e": account["email"]})

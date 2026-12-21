@@ -4,8 +4,8 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
-import { STATUSES, StatusBadge, type OrderStatus } from "@/components/StatusBadge";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AttentionCards, GetStarted, attentionOrders, type Dashboard } from "@/components/DashboardTop";
+import { StatusBadge, type OrderStatus } from "@/components/StatusBadge";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { Time } from "@/components/Time";
 import { Button } from "@/components/ui/button";
@@ -30,58 +30,28 @@ interface OrderPage {
   next_cursor: string | null;
 }
 
-interface Summary {
-  payment_review: number;
-  shipping_review: number;
-  open_conflicts: number | null; // null: not an admin
-}
-
-/** What waits for a person. A status card filters the list; the conflicts card opens their screen. */
-function SummaryStrip({ data, choose }: { data: Summary | undefined; choose: (status: OrderStatus) => void }) {
-  const navigate = useNavigate();
-  const cards: { label: string; value: number | null | undefined; open: () => void }[] = [
-    { label: "Payment review", value: data?.payment_review, open: () => choose("payment_review") },
-    { label: "Shipping review", value: data?.shipping_review, open: () => choose("shipping_review") },
-    { label: "Open conflicts", value: data ? data.open_conflicts : undefined, open: () => navigate("/conflicts") },
-  ];
-  return (
-    <section aria-label="Needs attention" className="mb-6 flex divide-x overflow-hidden rounded-xl border bg-card shadow-sm">
-      {cards.filter((card) => card.value !== null).map(({ label, value, open }) => {
-        const body = (
-          <>
-            <span className="text-sm font-semibold text-muted-foreground">{label}</span>
-            {value === undefined ? (
-              <Skeleton className="h-9 w-12" />
-            ) : (
-              <span className={`text-3xl font-extrabold tabular-nums ${(value ?? 0) > 0 ? "text-destructive" : ""}`}>{value}</span>
-            )}
-          </>
-        );
-        return (
-          <button key={label} type="button" onClick={open}
-            className="flex flex-1 flex-col items-start gap-1 px-6 py-4 text-left transition-colors hover:bg-muted">
-            {body}
-          </button>
-        );
-      })}
-    </section>
-  );
-}
+/** The four tabs. A tab is a set of statuses: the API takes several (?status=a&status=b). */
+const TABS = [
+  { key: "all", label: "All", statuses: [] as OrderStatus[] },
+  { key: "active", label: "Active", statuses: ["payment_pending", "paid", "shipping_pending"] as OrderStatus[] },
+  { key: "shipped", label: "Shipped", statuses: ["shipped"] as OrderStatus[] },
+  // Final states (shipped, payment_failed) are not here: nobody has to decide anything about them.
+  { key: "attention", label: "Needs attention", statuses: ["payment_review", "shipping_review", "payment_conflict"] as OrderStatus[] },
+];
 
 export function OrdersPage() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const asked = params.get("status");
-  const status = asked && Object.hasOwn(STATUSES, asked) ? (asked as OrderStatus) : null;
+  const tab = TABS.find((candidate) => candidate.key === params.get("tab")) ?? TABS[0];
   const api = useApi();
   const scoped = useScopedKey();
 
   // The filter is part of the key: each filter keeps its own pages and its own cursor.
   const orders = useInfiniteQuery({
-    queryKey: scoped("orders", status),
+    queryKey: scoped("orders", tab.key),
     queryFn: ({ pageParam }) => {
       const query = new URLSearchParams({ limit: String(PAGE_SIZE) });
-      if (status) query.set("status", status);
+      for (const status of tab.statuses) query.append("status", status);
       if (pageParam) query.set("cursor", pageParam);
       return api<OrderPage>(`/orders?${query}`);
     },
@@ -89,13 +59,15 @@ export function OrdersPage() {
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
   const rows = orders.data?.pages.flatMap((page) => page.items);
-  const summary = useApiQuery<Summary>(["summary"], "/orders/summary");
-  const choose = (value: string | null) => setParams(value ? { status: value } : {});
-  const tabs: [string | null, string][] = [[null, "All"], ...Object.entries(STATUSES).map(([value, { label }]): [string, string] => [value, label])];
+  const dashboard = useApiQuery<Dashboard>(["dashboard"], "/dashboard");
+  const choose = (key: string) => setParams(key === "all" ? {} : { tab: key });
+  const waiting = dashboard.data ? attentionOrders(dashboard.data) : 0;
+  // The checklist stays until every step is done; an employee has none.
+  const checklist = dashboard.data?.get_started && Object.values(dashboard.data.get_started).includes(false) ? dashboard.data.get_started : null;
 
   function refresh() {
     void orders.refetch();
-    void summary.refetch();
+    void dashboard.refetch();
   }
 
   async function loadMore() {
@@ -120,32 +92,36 @@ export function OrdersPage() {
           </Button>
         </div>
       </PageHeader>
-      <ErrorMessage error={summary.error} />
-      {!summary.error && <SummaryStrip data={summary.data} choose={choose} />}
-      <div role="group" aria-label="Status" className="mb-4 flex flex-wrap gap-x-1 border-b">
-        {tabs.map(([value, label]) => (
+      <ErrorMessage error={dashboard.error} />
+      {checklist && <GetStarted steps={checklist} />}
+      {!dashboard.error && <AttentionCards data={dashboard.data} />}
+      <div role="group" aria-label="Orders" className="mb-4 flex flex-wrap gap-x-1 border-b">
+        {TABS.map(({ key, label }) => (
           <button
-            key={label}
+            key={key}
             type="button"
-            aria-pressed={status === value}
-            onClick={() => choose(value)}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold transition-colors ${
-              status === value ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
+            aria-pressed={tab.key === key}
+            onClick={() => choose(key)}
+            className={`-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-semibold transition-colors ${
+              tab.key === key ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
             {label}
+            {key === "attention" && waiting > 0 && (
+              <span className="rounded-full bg-[#f08a3c] px-2 py-0.5 text-xs font-bold text-[#3a1a05] tabular-nums">{waiting}</span>
+            )}
           </button>
         ))}
       </div>
       <ErrorMessage error={orders.error} />
-      {(rows || orders.isPending) && (
+      {(rows || orders.isPending) && !(rows?.length === 0 && tab.key === "all" && checklist) && (
         <Card className="gap-0 overflow-hidden py-0">
           {orders.isPending && <TableSkeleton rows={8} />}
           {rows?.length === 0 && (
             <EmptyState
               icon={ClipboardList}
-              title={status ? "No orders with this status" : "No orders yet"}
-              text={status ? "Choose another status to see other orders." : "New orders of your company appear here."}
+              title={tab.key !== "all" ? "No orders here" : "No orders yet"}
+              text={tab.key !== "all" ? "Choose another tab to see other orders." : "New orders of your company appear here."}
             />
           )}
           {rows && rows.length > 0 && (
