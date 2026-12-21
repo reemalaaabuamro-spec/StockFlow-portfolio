@@ -47,6 +47,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -84,4 +85,77 @@ test("an employee gets no upload form", async () => {
   await screen.findByText("Uploading is for admins and managers.");
   expect(screen.queryByLabelText(/CSV file/)).toBeNull();
   expect(screen.queryByRole("link", { name: "Import CSV" })).toBeNull();
+});
+
+const csv = (text: string, name = "p.csv") => new File([text], name, { type: "text/csv" });
+const uploadButton = () => screen.getByRole("button", { name: /Upload/ }) as HTMLButtonElement;
+
+test("a chosen file shows its name and size, with a way to remove it", async () => {
+  const user = await openPage();
+  await user.upload(await screen.findByLabelText(/CSV file/), csv("sku,name,price\nA,Laptop,5\n"));
+
+  expect(screen.getByText("p.csv")).toBeTruthy();
+  expect(screen.getByText("26 B")).toBeTruthy(); // 15 + 11 bytes
+  expect(screen.getByRole("button", { name: "Remove p.csv" })).toBeTruthy();
+  await vi.waitFor(() => expect(uploadButton().disabled).toBe(false));
+});
+
+test("Remove empties the choice and disables Upload, and nothing is sent", async () => {
+  const user = await openPage();
+  const field = (await screen.findByLabelText(/CSV file/)) as HTMLInputElement;
+  await user.upload(field, csv("sku,name,price\n"));
+  await user.click(screen.getByRole("button", { name: "Remove p.csv" }));
+
+  expect(screen.queryByText("p.csv")).toBeNull();
+  expect(field.value).toBe(""); // the input itself is empty too
+  expect(uploadButton().disabled).toBe(true);
+  await user.click(uploadButton());
+  expect(uploaded).toBeNull();
+});
+
+test("the same file can be chosen again after Remove, and then uploaded", async () => {
+  const user = await openPage();
+  const field = (await screen.findByLabelText(/CSV file/)) as HTMLInputElement;
+  const file = csv("sku,name,price\n");
+  await user.upload(field, file);
+  await user.click(screen.getByRole("button", { name: "Remove p.csv" }));
+  await user.upload(field, file); // a browser fires no change for the file the input already holds
+
+  await screen.findByText("p.csv");
+  await vi.waitFor(() => expect(uploadButton().disabled).toBe(false));
+  await user.click(uploadButton());
+  await vi.waitFor(() => expect((uploaded?.get("file") as File | undefined)?.name).toBe("p.csv"));
+});
+
+test("a file without the columns sku, name, price is named in a warning and not uploaded", async () => {
+  const user = await openPage();
+  await user.upload(await screen.findByLabelText(/CSV file/), csv("SKU;Name;Price\nA;Laptop;5\n", "excel.csv"));
+
+  const warning = await screen.findByRole("alert");
+  expect(warning.textContent).toContain("no column sku, name, price");
+  expect(uploadButton().disabled).toBe(true);
+  await user.click(uploadButton());
+  expect(uploaded).toBeNull();
+
+  // Removing it takes the warning away too.
+  await user.click(screen.getByRole("button", { name: "Remove excel.csv" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("Upload waits until the first line has been read", async () => {
+  const user = await openPage();
+  let release!: () => void;
+  const real = Blob.prototype.text;
+  // A slow disk: reading the start of the file takes as long as the test says.
+  vi.spyOn(Blob.prototype, "text").mockImplementation(function (this: Blob) {
+    return new Promise<string>((resolve) => (release = () => resolve(real.call(this))));
+  });
+  await user.upload(await screen.findByLabelText(/CSV file/), csv("sku,name,price\n"));
+
+  await screen.findByText("p.csv");
+  expect(uploadButton().disabled).toBe(true);
+  await user.click(uploadButton());
+  expect(uploaded).toBeNull();
+  release();
+  await vi.waitFor(() => expect(uploadButton().disabled).toBe(false));
 });

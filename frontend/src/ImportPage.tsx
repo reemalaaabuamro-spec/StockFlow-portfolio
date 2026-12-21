@@ -1,12 +1,13 @@
 import { useMutation } from "@tanstack/react-query";
-import { Download, Upload } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { Download, Upload, X } from "lucide-react";
+import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { checkHeader, fileSize, REQUIRED_COLUMNS } from "./lib/csvHeader";
 import { ErrorMessage } from "./ErrorMessage";
 import { useApi, useApiQuery, useSession } from "./session";
 
@@ -38,7 +39,12 @@ const finished = (job: Job | undefined) => job?.status === "completed" || job?.s
 
 function UploadForm({ onStarted }: { onStarted: (id: number) => void }) {
   const api = useApi();
+  const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  // null: header not read yet (or cannot tell). The server checks again: this only saves a useless upload.
+  const [missing, setMissing] = useState<string[] | null>(null);
+  const [checking, setChecking] = useState(false);
+  const chosen = useRef<File | null>(null); // the answer of an earlier file's check must not mark a later one
   const upload = useMutation({
     mutationFn: (chosen: File) => {
       const form = new FormData();
@@ -48,11 +54,37 @@ function UploadForm({ onStarted }: { onStarted: (id: number) => void }) {
     onSuccess: (job) => onStarted(job.id),
   });
 
+  async function choose(event: ChangeEvent<HTMLInputElement>) {
+    const next = event.target.files?.[0] ?? null;
+    chosen.current = next;
+    setFile(next);
+    setMissing(null);
+    upload.reset();
+    if (!next) return;
+    setChecking(true);
+    const result = await checkHeader(next).catch(() => null);
+    if (chosen.current !== next) return;
+    setMissing(result);
+    setChecking(false);
+  }
+
+  function remove() {
+    chosen.current = null;
+    setFile(null);
+    setMissing(null);
+    setChecking(false);
+    upload.reset();
+    // Without this the input keeps the file, and choosing the same one again fires no change.
+    if (input.current) input.current.value = "";
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
+    // The button is disabled while the header is read or wrong, and a form with a disabled button is not sent.
     if (file) upload.mutate(file);
   }
 
+  const wrongHeader = (missing?.length ?? 0) > 0;
   return (
     <Card>
       <CardContent className="flex flex-col gap-3">
@@ -60,16 +92,32 @@ function UploadForm({ onStarted }: { onStarted: (id: number) => void }) {
           <label className="flex flex-col gap-1 font-semibold">
             CSV file with the columns sku, name, price
             <input
+              ref={input}
               type="file"
               accept=".csv"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              onChange={choose}
               className="rounded-md border border-input bg-card p-2 font-normal file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-1 file:font-semibold"
             />
           </label>
-          <Button size="lg" disabled={!file || upload.isPending}>
+          <Button size="lg" disabled={!file || checking || wrongHeader || upload.isPending}>
             <Upload /> {upload.isPending ? "Uploading…" : "Upload"}
           </Button>
         </form>
+        {file && (
+          <p className="flex items-center gap-2 text-sm">
+            <span className="font-semibold">{file.name}</span>
+            <span className="text-muted-foreground">{fileSize(file.size)}</span>
+            <Button type="button" variant="ghost" size="sm" onClick={remove} aria-label={`Remove ${file.name}`} disabled={upload.isPending}>
+              <X />
+            </Button>
+          </p>
+        )}
+        {wrongHeader && (
+          <p role="alert" className="rounded-xl bg-[#fdf0d0] px-4 py-3 text-[#7c5008]">
+            The first line of this file has no column {missing!.join(", ")}. It must name the columns{" "}
+            {REQUIRED_COLUMNS.join(", ")} exactly (lower case, separated by commas).
+          </p>
+        )}
         <ErrorMessage error={upload.error} />
       </CardContent>
     </Card>
