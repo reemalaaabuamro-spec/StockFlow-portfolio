@@ -47,8 +47,8 @@ erDiagram
 | organizations | id, name, created_at | |
 | users | id, email, password_hash | unique(email) |
 | memberships | organization_id, user_id, role | PK(organization_id, user_id); role in admin, manager, employee |
-| suppliers | id, organization_id, name | unique(organization_id, name) |
-| products | id, organization_id, supplier_id, sku, name, price | unique(organization_id, sku); price >= 0 |
+| suppliers | id, organization_id, name, email, phone, deleted_at | unique(organization_id, name) among live ones; unique(organization_id, id) |
+| products | id, organization_id, supplier_id, sku, name, price | unique(organization_id, sku); price >= 0; (organization_id, supplier_id) refers to suppliers |
 | warehouses | id, organization_id, name | unique(organization_id, name) |
 | stock | id, organization_id, warehouse_id, product_id, quantity | unique(warehouse_id, product_id); quantity >= 0 |
 | stock_movements | id, organization_id, stock_id, change, reason, order_id, created_at | change <> 0 |

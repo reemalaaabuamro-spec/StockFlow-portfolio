@@ -26,6 +26,8 @@ EVERYONE, STAFF, ADMINS = (ADMIN, MANAGER, EMPLOYEE), (ADMIN, MANAGER), (ADMIN,)
 CSV = b"sku,name,price\nIMP-1,Imported,1.00\nIMP-2,Broken,abc\n"
 
 PRODUCT = {"sku": "NEW-1", "name": "New", "price": "1.00"}
+# A call that uses up what it is sent to: before each role, this makes a fresh one.
+RENEW = {("DELETE", "/suppliers/{supplier_id}"): "supplier"}
 ORDER = lambda w: {"warehouse_id": w["warehouse"], "payment_token": "tok_ok",
                    "items": [{"product_id": w["product"], "quantity": 1}]}
 
@@ -37,6 +39,11 @@ POLICY = {
         "email": "new@noor.example.com", "role": "employee", "organization_id": w["org"]}}, 422),
     ("GET", "/invitations"): (ADMINS, lambda w: {}, "empty"),
     ("DELETE", "/invitations/{invitation_id}"): (ADMINS, lambda w: {}, 404),
+    ("POST", "/suppliers"): (STAFF, lambda w: {"json": {"name": "New supplier", "organization_id": w["org"]}}, 422),
+    ("GET", "/suppliers"): (EVERYONE, lambda w: {}, "empty"),
+    ("GET", "/suppliers/{supplier_id}"): (EVERYONE, lambda w: {}, 404),
+    ("PUT", "/suppliers/{supplier_id}"): (STAFF, lambda w: {"json": {"name": "Renamed"}}, 404),
+    ("DELETE", "/suppliers/{supplier_id}"): (STAFF, lambda w: {}, 404),
     ("POST", "/products"): (STAFF, lambda w: {"json": {**PRODUCT, "organization_id": w["org"]}}, 422),
     ("GET", "/products"): (EVERYONE, lambda w: {}, "empty"),
     ("GET", "/products/{product_id}"): (EVERYONE, lambda w: {}, 404),
@@ -84,7 +91,9 @@ def world(client, register, tmp_path, monkeypatch):
     admin = register("Noor", "admin@noor.example.com")
     warehouse, products = setup_shop(client, admin, {"A-1": 100})
     product = products["A-1"]
-    ids = {"warehouse": warehouse, "product": product}
+    supplier = client.post("/suppliers", json={"name": "Acme Parts"}, headers=admin)
+    assert supplier.status_code == 201, supplier.text
+    ids = {"warehouse": warehouse, "product": product, "supplier": supplier.json()["id"]}
     order = client.post("/orders", json=ORDER(ids), headers=with_key(admin))
     assert order.status_code == 201, order.text
     job = client.post("/imports", files={"file": ("p.csv", CSV)}, headers=admin)
@@ -125,7 +134,7 @@ def send(client, endpoint, world, headers, own_body=False):
     _, request, _ = POLICY[endpoint]
     url = path.format(product_id=world["product"], warehouse_id=world["warehouse"], order_id=world["order"],
                       job_id=world["job"], conflict_id=world["conflict"],
-                      invitation_id=world["invitation"])
+                      invitation_id=world["invitation"], supplier_id=world["supplier"])
     built = request(world)
     if own_body and "json" in built:
         built["json"] = {k: v for k, v in built["json"].items() if k != "organization_id"}
@@ -156,6 +165,9 @@ def test_roles(client, world, endpoint):
             assert send(client, endpoint, world, world["tokens"][role]).status_code == 403, role
     assert data_of(world["org"]) == before, "a refused call changed something"
     for role in reversed(roles):  # the admin last: it may delete what the others use
+        if endpoint in RENEW:
+            made = client.post("/suppliers", json={"name": f"Again {role}"}, headers=world["tokens"][ADMIN])
+            world[RENEW[endpoint]] = made.json()["id"]
         status = send(client, endpoint, world, world["tokens"][role], own_body=True).status_code
         assert status not in (401, 403, 404, 422) and status < 500, (role, status)
 

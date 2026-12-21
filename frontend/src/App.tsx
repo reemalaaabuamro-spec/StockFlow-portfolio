@@ -10,8 +10,10 @@ import { NewOrderPage } from "./NewOrderPage";
 import { OrderPage } from "./OrderPage";
 import { OrdersPage } from "./OrdersPage";
 import { PendingOrderProvider } from "./pendingOrder";
+import { ProductsPage } from "./ProductsPage";
 import { RegisterPage } from "./RegisterPage";
 import { useSession } from "./session";
+import { SuppliersPage } from "./SuppliersPage";
 import { TeamPage } from "./TeamPage";
 
 export function App() {
@@ -48,6 +50,8 @@ function Screens() {
             <Route path="/orders/new" element={<NewOrderPage />} />
             <Route path="/orders/:id" element={<OrderPage />} />
             <Route path="/inventory" element={<InventoryPage />} />
+            <Route path="/products" element={<ProductsPage />} />
+            <Route path="/suppliers" element={<SuppliersPage />} />
             <Route path="/conflicts" element={<ConflictsPage />} />
             <Route path="/import" element={<ImportPage />} />
             <Route path="/team" element={<TeamPage />} />

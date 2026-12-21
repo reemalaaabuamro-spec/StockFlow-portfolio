@@ -44,6 +44,8 @@ erDiagram
     organizations ||--o{ memberships : has
     users ||--o{ memberships : has
     organizations ||--o{ products : owns
+    organizations ||--o{ suppliers : owns
+    suppliers |o--o{ products : supplies
     organizations ||--o{ warehouses : owns
     warehouses ||--o{ stock : holds
     products ||--o{ stock : "stored as"
@@ -182,7 +184,7 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
 - The web page cannot list past CSV imports, because the API has no such endpoint. An import is reachable
   only by its address (`/import?job=3`).
 - No monitoring, request ids or alerts; no backup and restore practice; nothing is deployed; no HTTPS.
-- Not built: suppliers, product search, a dashboard, expiry of reservations, removing a member or changing
+- Not built: product search, a dashboard, expiry of reservations, removing a member or changing
   a role, sending invitation emails (the admin copies the link), linting in CI.
 - Payments and shipping are simulated. All data is synthetic.
 

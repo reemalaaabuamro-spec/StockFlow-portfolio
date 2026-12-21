@@ -1,4 +1,4 @@
-import { AlertTriangle, ClipboardList, LogOut, PlusCircle, Package, Upload, Users, Warehouse, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ClipboardList, LogOut, PlusCircle, Package, Tag, Truck, Upload, Users, Warehouse, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 import { toast } from "sonner";
@@ -11,6 +11,8 @@ const LINKS: { to: string; label: string; icon: LucideIcon; roles?: string[] }[]
   { to: "/orders", label: "Orders", icon: ClipboardList },
   { to: "/orders/new", label: "New order", icon: PlusCircle },
   { to: "/inventory", label: "Stock", icon: Package },
+  { to: "/products", label: "Products", icon: Tag },
+  { to: "/suppliers", label: "Suppliers", icon: Truck },
   { to: "/conflicts", label: "Conflicts", icon: AlertTriangle, roles: ["admin"] },
   { to: "/import", label: "Import CSV", icon: Upload, roles: ["admin", "manager"] },
   { to: "/team", label: "Team", icon: Users, roles: ["admin"] },
