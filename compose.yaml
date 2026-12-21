@@ -1,6 +1,6 @@
 # docker compose up  -> database, migrations, demo data, API, workers, fake providers, web page.
 # Optional overrides (for a real installation): STOCKFLOW_SECRET_KEY, STOCKFLOW_WEBHOOK_SECRET,
-# STOCKFLOW_DATABASE_URL, SEED_DEMO=false. Without them the secrets are generated on first start.
+# STOCKFLOW_DATABASE_URL, SEED_DEMO=false, STOCKFLOW_SMTP_HOST (and _PORT, _STARTTLS, _USER, _PASSWORD), STOCKFLOW_MAIL_FROM. Without them the secrets are generated on first start.
 name: stockflow
 
 x-app: &app
@@ -18,6 +18,13 @@ x-app: &app
     SHIPPING_PROVIDER_URL: http://fake-provider:8100
     IMPORT_DIR: /data/imports
     FRONTEND_ORIGIN: ${STOCKFLOW_FRONTEND_ORIGIN:-http://127.0.0.1:${STOCKFLOW_WEB_PORT:-5173}}
+    # Email goes to Mailpit unless STOCKFLOW_SMTP_* (in .env, never in Git) name a real server.
+    SMTP_HOST: ${STOCKFLOW_SMTP_HOST:-mailpit}
+    SMTP_PORT: ${STOCKFLOW_SMTP_PORT:-1025}
+    SMTP_STARTTLS: ${STOCKFLOW_SMTP_STARTTLS:-false}
+    SMTP_USER: ${STOCKFLOW_SMTP_USER:-}
+    SMTP_PASSWORD: ${STOCKFLOW_SMTP_PASSWORD:-}
+    MAIL_FROM: ${STOCKFLOW_MAIL_FROM:-StockFlow <no-reply@stockflow.local>}
 
 x-worker: &worker
   <<: *app
@@ -82,6 +89,16 @@ services:
       interval: 2s
       retries: 30
 
+  mailpit:  # catches every email the application sends: http://127.0.0.1:8025. Development only: no login, nothing leaves.
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${STOCKFLOW_MAIL_PORT:-8025}:8025"  # this computer only
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 3s
+      retries: 30
+
   api:
     <<: *app
     restart: unless-stopped
@@ -90,6 +107,7 @@ services:
     depends_on:
       seed: {condition: service_completed_successfully}
       fake-provider: {condition: service_healthy}
+      mailpit: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
       interval: 3s

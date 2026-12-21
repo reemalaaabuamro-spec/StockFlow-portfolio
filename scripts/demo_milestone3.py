@@ -14,6 +14,7 @@ import sys
 import time
 
 from dotenv import load_dotenv
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
 load_dotenv()
@@ -65,6 +66,8 @@ def main():
         "SHIPPING_TIMEOUT_SECONDS": "30",
         "PAYMENT_LEASE_SECONDS": "3",
         "SHIPPING_LEASE_SECONDS": "3",
+        "MAIL_BACKEND": "memory",  # nothing is sent; the demo confirms the account in the database
+        "FRONTEND_ORIGIN": "http://127.0.0.1:5173",
     }
     running: list[subprocess.Popen] = []
 
@@ -88,7 +91,10 @@ def main():
         wait_until("the API", lambda: api.get("/docs").status_code == 200)
 
         account = {"organization_name": "Demo", "email": "admin@demo.example.com", "password": "demo-pass-123"}
-        token = api.post("/auth/register", json=account).json()["access_token"]
+        api.post("/auth/register", json=account).raise_for_status()
+        with create_engine(test_url).begin() as db:
+            db.execute(text("UPDATE users SET confirmed_at = now() WHERE email = :e"), {"e": account["email"]})
+        token = api.post("/auth/login", json=account).json()["access_token"]
         api.headers["Authorization"] = f"Bearer {token}"
         warehouse = api.post("/warehouses", json={"name": "Main"}).json()["id"]
         product = api.post("/products", json={"sku": "A-1", "name": "Laptop", "price": "500.00"}).json()["id"]

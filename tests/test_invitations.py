@@ -103,9 +103,9 @@ def test_registering_cannot_enter_an_existing_company(client, register):
     for extra in ({"organization_id": 1}, {"role": "admin"}):
         assert client.post("/auth/register", json={**body, **extra}).status_code == 422
     # The same name only makes another, empty company.
-    mine = client.post("/auth/register", json=body)
-    theirs = client.post("/auth/login", json={"email": "admin@noor.example.com", "password": PASSWORD})
-    ids = [client.get("/me", headers=bearer(r)).json()["organization"]["id"] for r in (mine, theirs)]
+    mine = register("Noor", "x@example.com")
+    theirs = bearer(client.post("/auth/login", json={"email": "admin@noor.example.com", "password": PASSWORD}))
+    ids = [client.get("/me", headers=h).json()["organization"]["id"] for h in (mine, theirs)]
     assert ids[0] != ids[1]
 
 

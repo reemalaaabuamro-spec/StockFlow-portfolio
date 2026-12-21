@@ -4,20 +4,20 @@ who has the code and that address makes their account, once, within three days.
 There is no email sending: the admin gets the code once and passes it on.
 """
 
-import hashlib
 import secrets
 from datetime import timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth.models import Invitation, Membership, User
+from app import mail
+from app.auth.models import Invitation, Membership, Organization, User
 from app.auth.routes import TokenOut
-from app.auth.security import create_token, hash_password, require_role
+from app.auth.security import code_hash, create_token, hash_password, require_role
 from app.db import get_db
 
 router = APIRouter(prefix="/invitations", tags=["invitations"])
@@ -25,14 +25,23 @@ router = APIRouter(prefix="/invitations", tags=["invitations"])
 VALID_FOR = timedelta(days=3)
 
 
-def code_hash(code: str) -> str:
-    # A plain hash is enough: the code is 256 random bits, so it cannot be guessed from the hash.
-    return hashlib.sha256(code.encode()).hexdigest()
-
-
 def still_open():
     """SQL conditions of an invitation that can be used now."""
     return Invitation.used_at.is_(None), Invitation.revoked_at.is_(None), Invitation.expires_at > func.now()
+
+
+def invitation_message(email: str, company: str, role: str, code: str) -> mail.Message:
+    return mail.Message(
+        to=email,
+        subject="You are invited to join a company on StockFlow",
+        body=(
+            f'You are invited to join "{company}" on StockFlow as {role}.\n\n'
+            "Open this link, choose a password, and you are in:\n\n"
+            f"{mail.web_address()}/join#code={code}\n\n"
+            "It works once, for the address this email came to, and for 3 days. "
+            "If you did not expect it, ignore this email.\n"
+        ),
+    )
 
 
 class InviteIn(BaseModel):
@@ -64,6 +73,7 @@ def view(invitation: Invitation) -> dict:
 @router.post("", status_code=201)
 def invite(
     data: InviteIn,
+    background: BackgroundTasks,
     membership: Membership = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ):
@@ -88,7 +98,13 @@ def invite(
     )
     db.add(invitation)
     db.commit()
-    return {**view(invitation), "code": code}  # the only time the code is shown
+    # The code goes by email when the server can send one, and is shown here once in any case, so an
+    # admin can pass the link on by hand when no email arrives.
+    emailed = mail.configured()
+    if emailed:
+        company = " ".join(db.get(Organization, organization_id).name.split())[:100]  # one line, whatever was typed
+        background.add_task(mail.send_safely, invitation_message(email, company, data.role, code))
+    return {**view(invitation), "code": code, "emailed": emailed}
 
 
 @router.get("")
@@ -139,7 +155,8 @@ def accept(data: AcceptIn, db: Session = Depends(get_db)):
     if taken is None:
         # One answer for unknown, used, expired, revoked and another address.
         raise HTTPException(404, "This invitation is not valid for this email address")
-    user = User(email=email, password_hash=password_hash)
+    # The code came to this address, so the address is confirmed.
+    user = User(email=email, password_hash=password_hash, confirmed_at=func.now())
     try:
         db.add(user)
         db.flush()

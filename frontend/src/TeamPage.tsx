@@ -37,7 +37,7 @@ export function TeamPage() {
   const [role, setRole] = useState<Me["role"]>("employee"); // the least powerful unless chosen
 
   const invite = useMutation({
-    mutationFn: () => api<Invitation & { code: string }>("/invitations", { method: "POST", body: { email, role } }),
+    mutationFn: () => api<Invitation & { code: string; emailed: boolean }>("/invitations", { method: "POST", body: { email, role } }),
     onSuccess: async () => {
       setEmail("");
       await refresh();
@@ -96,7 +96,9 @@ export function TeamPage() {
           {link && (
             <div role="status" className="flex flex-col gap-2 rounded-xl bg-muted p-4">
               <p className="font-semibold">
-                Send this link to {invite.data!.email}. It is shown only now, works once, for three days.
+                {invite.data!.emailed
+                  ? `We emailed ${invite.data!.email}. The link is also here, shown only now: it works once, for three days.`
+                  : `No email was sent. Send this link to ${invite.data!.email}. It is shown only now, works once, for three days.`}
               </p>
               <div className="flex gap-2">
                 <Input readOnly aria-label="Invitation link" value={link} onFocus={(e) => e.target.select()} className="h-10 bg-card font-mono" />

@@ -1,25 +1,43 @@
 import { Building2, Mail } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
+import { request } from "@/api";
 import { AuthLayout, Field, NEW_PASSWORD, PasswordField, SubmitButton } from "@/components/AuthLayout";
+import { ResendEmail } from "@/components/ResendEmail";
 import { ErrorMessage } from "./ErrorMessage";
-import { useSession } from "./session";
 
 export function RegisterPage() {
-  const { authenticate, busy } = useSession();
   const [organization, setOrganization] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    setPending(true);
     try {
-      await authenticate("/auth/register", { organization_name: organization, email, password });
+      // No token comes back: the account exists, but it cannot sign in before the address is confirmed.
+      await request("/auth/register", { method: "POST", body: { organization_name: organization, email, password } });
+      setSentTo(email);
     } catch (failure) {
       setError((failure as Error).message);
+    } finally {
+      setPending(false);
     }
+  }
+
+  if (sentTo !== null) {
+    return (
+      <AuthLayout title="Check your email" description={`We sent a link to ${sentTo}. Open it to confirm the address; it works once, for 24 hours.`}>
+        <ResendEmail email={sentTo} />
+        <p className="mt-6 text-center text-muted-foreground">
+          Confirmed it? <Link to="/" className="font-semibold text-primary hover:underline">Sign in</Link>
+        </p>
+      </AuthLayout>
+    );
   }
 
   return (
@@ -31,7 +49,7 @@ export function RegisterPage() {
         <Field id="email" label="Email" icon={Mail} type="email" autoComplete="username" placeholder="you@company.com"
           value={email} onChange={setEmail} />
         <PasswordField {...NEW_PASSWORD} value={password} onChange={setPassword} />
-        <SubmitButton busy={busy} label="Create company" busyLabel="Creating…" />
+        <SubmitButton busy={pending} label="Create company" busyLabel="Creating…" />
       </form>
       <p className="mt-6 text-center text-muted-foreground">
         Already have an account?{" "}

@@ -68,9 +68,9 @@ POLICY = {
     ("GET", "/payment-conflicts"): (ADMINS, lambda w: {}, "empty"),
     ("POST", "/payment-conflicts/{conflict_id}/close"): (ADMINS, lambda w: {"json": {"note": "seen"}}, 404),
 }
-# No login: registration, login and accepting an invitation are public, the webhook is checked by its signature.
+# No login: registration, confirming an address, login and accepting an invitation are public, the webhook is checked by its signature.
 # /ready answers "ready" or "not ready" and nothing else.
-PUBLIC = {("POST", "/invitations/accept"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/webhooks/payments"), ("GET", "/ready")}
+PUBLIC = {("POST", "/invitations/accept"), ("POST", "/auth/confirm"), ("POST", "/auth/resend-confirmation"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/webhooks/payments"), ("GET", "/ready")}
 
 
 def endpoints() -> set[tuple[str, str]]:

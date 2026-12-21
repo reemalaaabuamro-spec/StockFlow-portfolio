@@ -80,8 +80,14 @@ Open the web page at **http://127.0.0.1:5173** (not `localhost`: the API allows 
 in with one of the demo accounts in the table below. With the demo data, the top bar can switch between the
 two companies, to show that each sees only its own data.
 
-You can also create your own company from the login page, then invite people on the **Team** page. No email
-is sent: copy the link and open it in another tab.
+You can also create your own company from the login page. A new account must confirm its email address
+before it can sign in, and the application sends its emails to **Mailpit**, a small mail server that only
+catches them: open **http://127.0.0.1:8025**, open the message and click the link. The demo accounts are
+confirmed already. Invitations (the **Team** page) are emailed the same way, and their link is also shown once,
+to copy. Mailpit is for development: nothing leaves this computer, and it has no login. For real mail put
+`STOCKFLOW_SMTP_HOST`, `STOCKFLOW_SMTP_PORT`, `STOCKFLOW_SMTP_STARTTLS`, `STOCKFLOW_SMTP_USER`,
+`STOCKFLOW_SMTP_PASSWORD` and `STOCKFLOW_MAIL_FROM` in `.env` (which Git ignores). Without a mail server,
+registering and asking for a new confirmation email answer 503: nobody is confirmed automatically.
 
 To work on the web page with live reload (Node 24):
 
@@ -172,11 +178,21 @@ The benchmarks are separate from Docker and run on the computer itself:
 | [0013](docs/adr/0013-invitations.md) | Joining a company by invitation |
 | [0014](docs/adr/0014-suppliers.md) | Suppliers, an optional link, soft delete |
 | [0015](docs/adr/0015-product-search.md) | Product search without an index |
+| [0016](docs/adr/0016-email-confirmation.md) | Confirming email addresses |
 
 Incident report: [a burst of orders froze the API](docs/incidents/0001-connection-pool-starvation.md).
 
 ## Known limits
 
+- **Emails are sent once, after the answer, by the API process itself.** If it stops in between, the email is
+  lost (the person asks again with "Resend email"). There is no queue, no retry and no handling of bounces.
+  Only Mailpit was tried; real mail would also need SPF and DKIM set up for the sending domain.
+- The only limit on emails is one confirmation email a minute per account. Registering many addresses, or
+  inviting many, is not limited at all, so the application could be used to send our emails to strangers.
+  An invitation shows the company name its registrant typed (on one line, plain text).
+- An account that never confirms stays in the database until the same address registers again.
+- The confirmation page confirms as soon as it opens. A mail scanner that runs JavaScript on links could use
+  the code up; "Resend email" fixes it.
 - **Product search has no index.** It looks inside the name and the SKU with `ILIKE`. On the largest benchmark
   company (20,000 products) the worst case, a word that matches nothing, took about 20 ms in the database; most
   companies are far smaller ([ADR 0015](docs/adr/0015-product-search.md)). The stock page has no search.
@@ -191,7 +207,7 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
   only by its address (`/import?job=3`).
 - No monitoring, request ids or alerts; no backup and restore practice; nothing is deployed; no HTTPS.
 - Not built: a dashboard, expiry of reservations, removing a member or changing
-  a role, sending invitation emails (the admin copies the link), linting in CI.
+  a role, linting in CI.
 - Payments and shipping are simulated. All data is synthetic.
 
 ## Lessons

@@ -55,6 +55,8 @@ jobs:
       - run: pip install httpx==0.29.0
       - run: docker compose up --detach --wait
       - run: python scripts/smoke.py
+      - name: A new account gets an email, and only its link lets it in
+        run: python scripts/smoke_email.py
       - name: The web page is served, on any of its addresses, and the API accepts its origin only
         run: |
           curl --fail --silent http://127.0.0.1:5173/ | grep -q '<div id="root">'

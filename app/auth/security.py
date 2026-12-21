@@ -1,3 +1,4 @@
+import hashlib
 import os
 from datetime import datetime, timedelta, timezone
 
@@ -73,3 +74,9 @@ def require_role(*roles: str):
         return membership
 
     return dependency
+
+
+def code_hash(code: str) -> str:
+    """What is stored of an invitation or confirmation code. A plain hash is enough: the code is 256
+    random bits, so it cannot be guessed from its hash."""
+    return hashlib.sha256(code.encode()).hexdigest()

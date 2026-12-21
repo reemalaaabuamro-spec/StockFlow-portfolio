@@ -8,7 +8,7 @@ The password is public (it is in the README): never seed an installation other p
 import os
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 import app.main  # noqa: F401  (registers every table, so foreign keys between them resolve)
@@ -37,7 +37,7 @@ def seed_company(db: Session, slug: str, name: str) -> bool:
     db.flush()
     password_hash = hash_password(PASSWORD)
     for role in ("admin", "manager", "employee"):
-        user = User(email=f"{role}@{slug}.example.com", password_hash=password_hash)
+        user = User(email=f"{role}@{slug}.example.com", password_hash=password_hash, confirmed_at=func.now())  # no email step for the demo
         db.add(user)
         db.flush()
         db.add(Membership(organization_id=organization.id, user_id=user.id, role=role))

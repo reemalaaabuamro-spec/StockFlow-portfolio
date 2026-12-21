@@ -13,6 +13,11 @@ test failed every time.
 | B mixes its warehouse with A's product in an order or a receipt | both are looked up within the company; composite foreign keys | `::test_an_order_cannot_mix_two_companies` |
 | Forged, unsigned or expired token; token for another company | signature, expiry, membership read from the database | `::test_forged_and_stale_tokens_are_refused` |
 | A web page on another origin reads answers in the browser | CORS allows the one `FRONTEND_ORIGIN`, never `*` | `test_frontend_api.py::test_only_the_frontend_origin_is_allowed` |
+| Someone uses an email address that is not theirs | a new account cannot sign in until its address is confirmed (`403` only after the right password); the code is random, stored as a hash, works once and for 24 hours; the page sends it with POST, so a program that only opens the link changes nothing | `test_email_confirmation.py` |
+| A confirmation code used twice, or after it expired | one conditional `UPDATE ... RETURNING` | `test_email_confirmation.py::test_ten_confirms_at_once_confirm_once` |
+| Registering an address nobody confirmed, to keep it from its owner | the next registration replaces the unconfirmed account | `test_email_confirmation.py::test_registering_again_replaces_an_account_nobody_confirmed` |
+| Emailing a victim again and again | one confirmation email a minute per account, decided in the database | `test_email_confirmation.py::test_resend_sends_a_new_code_at_most_once_a_minute` |
+| A company name that adds lines to an invitation email | whitespace and newlines in the name are collapsed into one line | `test_email_confirmation.py::test_a_company_name_cannot_add_lines_to_an_invitation_email` |
 | A product is linked to another company's supplier | the API answers 422 (the same as for an id that does not exist); the composite foreign key `(organization_id, supplier_id)` refuses it even if a query forgets the check | `test_suppliers.py::test_a_product_cannot_take_another_companys_supplier`, `::test_the_database_itself_refuses_a_foreign_supplier` |
 | Someone joins a company, or takes a higher role, without permission | only an admin creates invitations; company and role come from the stored invitation; extra fields are refused | `test_invitations.py` |
 | An invitation used twice, late, by another address, or after it was revoked | one conditional `UPDATE`, in the same transaction as the new account; only the hash of the code is stored | `test_invitations.py::test_ten_accepts_at_once_make_one_account` |
@@ -40,6 +45,7 @@ test failed every time.
 
 ## Not covered
 
+- **Known limit:** email. It is sent once, after the answer, with no queue or retry. The only limit is one confirmation email a minute per account, so registering or inviting many addresses is not limited. A company name typed by a registrant appears in invitation emails (one line, plain text). An account that never confirms stays until the same address registers again. The confirmation page confirms when it opens, so a mail scanner that runs JavaScript on links could use a code up. Mailpit has no login and is for development only.
 - **Known limit:** no limit on login attempts, so passwords can be guessed at full speed. No rate limit anywhere.
 - **Known limit:** registration answers 409 for a known email, so it reveals which emails exist. With no rate limit, a script can test a long list of addresses.
 - **Known limit:** one email belongs to one company. Registering an email that another company already uses is refused, and login enters the first company only.

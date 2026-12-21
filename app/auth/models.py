@@ -20,6 +20,11 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True)
     password_hash: Mapped[str] = mapped_column(String(100))
+    # NULL until the owner opened the link sent to the address (app/auth/confirmation.py).
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirm_code_hash: Mapped[str | None] = mapped_column(String(64), unique=True)  # never the code itself
+    confirm_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirm_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Membership(Base):

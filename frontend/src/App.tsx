@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ConfirmPage } from "./ConfirmPage";
 import { ConflictsPage } from "./ConflictsPage";
 import { ImportPage } from "./ImportPage";
 import { InventoryPage } from "./InventoryPage";
@@ -35,6 +36,7 @@ function Screens() {
   if (!session && !(busy && wasSignedIn)) {
     if (pathname === "/register") return <RegisterPage />;
     if (pathname === "/join") return <JoinPage />;
+    if (pathname === "/confirm") return <ConfirmPage />;
     return <LoginPage />;
   }
   return (
@@ -46,6 +48,7 @@ function Screens() {
             {/* Where someone is right after signing up. */}
             <Route path="/register" element={<Navigate to="/orders" replace />} />
             <Route path="/join" element={<Navigate to="/orders" replace />} />
+            <Route path="/confirm" element={<Navigate to="/orders" replace />} />
             <Route path="/orders" element={<OrdersPage />} />
             <Route path="/orders/new" element={<NewOrderPage />} />
             <Route path="/orders/:id" element={<OrderPage />} />

@@ -1,4 +1,5 @@
 import os
+import re
 
 import pytest
 from dotenv import load_dotenv
@@ -12,11 +13,13 @@ if not make_url(test_url).database.endswith("_test"):
     raise RuntimeError("Refusing to run: the test database name must end with _test")
 os.environ["DATABASE_URL"] = test_url
 os.environ["FRONTEND_ORIGIN"] = "http://127.0.0.1:5173"
+os.environ["MAIL_BACKEND"] = "memory"  # nothing leaves the process: the tests read the "sent" list
 
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app import mail  # noqa: E402
 from app.main import app  # noqa: E402
 
 
@@ -30,16 +33,31 @@ def client():
         yield test_client
 
 
+@pytest.fixture(autouse=True)
+def mailbox():
+    """What the application "sent" during this test."""
+    mail.sent.clear()
+    return mail.sent
+
+
+def code_in(message) -> str:
+    """The code in the link of a confirmation or invitation email."""
+    return re.search(r"#code=([\w-]+)", message.body).group(1)
+
+
 @pytest.fixture
-def register(client):
-    """Registers a company and returns the headers of its admin."""
+def register(client, mailbox):
+    """Registers a company the way a person does (register, open the link in the email, sign in) and
+    returns the headers of its admin."""
 
     def make(name: str, email: str):
-        response = client.post(
-            "/auth/register",
-            json={"organization_name": name, "email": email, "password": "test-pass-123"},
-        )
-        assert response.status_code == 201, response.text
-        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+        password = "test-pass-123"
+        response = client.post("/auth/register", json={"organization_name": name, "email": email, "password": password})
+        assert response.status_code == 202, response.text
+        message = [m for m in mailbox if m.to == email.lower()][-1]
+        assert client.post("/auth/confirm", json={"code": code_in(message)}).status_code == 204
+        login = client.post("/auth/login", json={"email": email, "password": password})
+        assert login.status_code == 200, login.text
+        return {"Authorization": f"Bearer {login.json()['access_token']}"}
 
     return make

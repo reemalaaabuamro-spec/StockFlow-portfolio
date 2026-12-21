@@ -59,7 +59,7 @@ def test_injection_is_stored_as_plain_text_or_refused(client, shop, payload):
     assert login.status_code == 401
     registered = client.post("/auth/register", json={
         "organization_name": payload, "email": "b@quds.example.com", "password": "test-pass-123"})
-    assert registered.status_code == 201
+    assert registered.status_code == 202
 
     cell = '"' + payload.replace('"', '""') + '"'
     job = upload(client, headers, f"sku,name,price\n{cell},{cell},2.00\n".encode(), name=f"{payload}.csv")
