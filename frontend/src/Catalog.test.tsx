@@ -17,11 +17,13 @@ let products: Record<string, unknown>[];
 let suppliers: (typeof ACME)[];
 let sent: { method: string; path: string; body: unknown }[];
 let refuse: { status: number; detail: string } | null;
+let asked: string[]; // every GET /products, as the browser sent it
 
 beforeEach(() => {
   role = "admin";
   refuse = null;
   sent = [];
+  asked = [];
   suppliers = [ACME];
   products = [
     { id: 1, sku: "OLD-1", name: "Hammer", price: "9.00", supplier: OLD },
@@ -40,7 +42,11 @@ beforeEach(() => {
       if (pathname === "/products") products = [...products, { id: 3, ...body, supplier: null }];
       return method === "DELETE" ? new Response(null, { status: 204 }) : json({});
     }
-    if (pathname === "/products") return json(products);
+    if (pathname === "/products") {
+      const q = new URL(url).searchParams.get("q");
+      asked.push(q ?? "(none)");
+      return json(q ? products.filter((p) => String(p.name).toLowerCase().includes(q.toLowerCase())) : products);
+    }
     if (pathname === "/suppliers") return json(suppliers);
     return json([]);
   });
@@ -141,4 +147,25 @@ test("a supplier needs only a name; empty email and phone are sent as null", asy
 
   await screen.findByText("Zed Ltd");
   expect(sent).toEqual([{ method: "POST", path: "/suppliers", body: { name: "Zed Ltd", email: null, phone: null } }]);
+});
+
+test("searching sends one request when the typing stops, and the list is what the server found", async () => {
+  const user = await open("/products");
+  await screen.findByText("Hammer");
+
+  await user.type(screen.getByLabelText("Search products"), "plan");
+
+  await vi.waitFor(() => expect(screen.queryByText("Hammer")).toBeNull()); // Plane was there before, Hammer goes
+  expect(screen.getByText("Plane")).toBeTruthy();
+  expect(asked).toEqual(["(none)", "plan"]); // not "p", "pl", "pla"
+});
+
+test("clearing the search shows everything again, and no match says so", async () => {
+  const user = await open("/products?q=zzz");
+  await screen.findByText('No product matches "zzz"');
+
+  await user.clear(screen.getByLabelText("Search products"));
+
+  await screen.findByText("Hammer");
+  expect(asked.at(-1)).toBe("(none)");
 });

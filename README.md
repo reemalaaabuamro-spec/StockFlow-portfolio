@@ -169,11 +169,17 @@ The benchmarks are separate from Docker and run on the computer itself:
 | [0010](docs/adr/0010-order-list-pagination.md) | Cursor pagination |
 | [0011](docs/adr/0011-status-filter-index.md) | Partial index for rare statuses |
 | [0012](docs/adr/0012-tenant-isolation-in-the-application.md) | Isolation in the application, not Row Level Security |
+| [0013](docs/adr/0013-invitations.md) | Joining a company by invitation |
+| [0014](docs/adr/0014-suppliers.md) | Suppliers, an optional link, soft delete |
+| [0015](docs/adr/0015-product-search.md) | Product search without an index |
 
 Incident report: [a burst of orders froze the API](docs/incidents/0001-connection-pool-starvation.md).
 
 ## Known limits
 
+- **Product search has no index.** It looks inside the name and the SKU with `ILIKE`. On the largest benchmark
+  company (20,000 products) the worst case, a word that matches nothing, took about 20 ms in the database; most
+  companies are far smaller ([ADR 0015](docs/adr/0015-product-search.md)). The stock page has no search.
 - No limit on login attempts and no rate limiting. More in [docs/security.md](docs/security.md).
 - A program that walks the list with the cursor can miss an order that was committed late
   ([ADR 0010](docs/adr/0010-order-list-pagination.md)).
@@ -184,7 +190,7 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
 - The web page cannot list past CSV imports, because the API has no such endpoint. An import is reachable
   only by its address (`/import?job=3`).
 - No monitoring, request ids or alerts; no backup and restore practice; nothing is deployed; no HTTPS.
-- Not built: product search, a dashboard, expiry of reservations, removing a member or changing
+- Not built: a dashboard, expiry of reservations, removing a member or changing
   a role, sending invitation emails (the admin copies the link), linting in CI.
 - Payments and shipping are simulated. All data is synthetic.
 

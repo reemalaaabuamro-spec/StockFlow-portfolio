@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -71,8 +71,15 @@ def create_product(
     return product
 
 
+def like_pattern(text: str) -> str:
+    """Matches the text anywhere. A % or _ typed by the user is a letter, not a wildcard."""
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 @router.get("", response_model=list[ProductOut])
 def list_products(
+    q: str | None = Query(None, max_length=100, description="Part of the name or of the SKU, any case"),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     membership: Membership = Depends(current_membership),
@@ -86,6 +93,10 @@ def list_products(
         .limit(limit)
         .offset(offset)
     )
+    if q and q.strip():
+        pattern = like_pattern(q.strip())
+        # ILIKE on the columns themselves; no index helps it, and none is needed yet (ADR 0015).
+        query = query.where(or_(Product.name.ilike(pattern, escape="\\"), Product.sku.ilike(pattern, escape="\\")))
     return db.scalars(query).unique().all()
 
 

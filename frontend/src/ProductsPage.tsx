@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Package, Pencil, Plus } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { Package, Pencil, Plus, Search } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { ConfirmDelete } from "@/components/ConfirmDelete";
@@ -18,6 +18,7 @@ import { useApi, useApiQuery, useScopedKey, useSession } from "./session";
 import type { Supplier } from "./SuppliersPage";
 
 const PAGE_SIZE = 50;
+const TYPING_PAUSE = 300; // ms: one request when the typing stops, not one per letter
 
 interface Product {
   id: number;
@@ -111,8 +112,20 @@ export function ProductsPage() {
   const canWrite = role === "admin" || role === "manager"; // only tidies the page: the server checks every write
   const [params, setParams] = useSearchParams();
   const page = /^[1-9]\d*$/.test(params.get("page") ?? "") ? Number(params.get("page")) : 1;
+  // The search lives in the address, like the page: a refresh or a shared link shows the same list.
+  const q = params.get("q") ?? "";
+  const [typed, setTyped] = useState(q);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (typed.trim() !== q) setParams(typed.trim() ? { q: typed.trim() } : {}); // a new search starts at page 1
+    }, TYPING_PAUSE);
+    return () => clearTimeout(timer);
+  }, [typed, q, setParams]);
   // One row more than shown: its presence says whether there is a next page.
-  const products = useApiQuery<Product[]>(["products", page], `/products?limit=${PAGE_SIZE + 1}&offset=${(page - 1) * PAGE_SIZE}`);
+  const products = useApiQuery<Product[]>(
+    ["products", q, page],
+    `/products?limit=${PAGE_SIZE + 1}&offset=${(page - 1) * PAGE_SIZE}${q ? `&q=${encodeURIComponent(q)}` : ""}`,
+  );
   const [editing, setEditing] = useState<Product | "new" | null>(null);
 
   const remove = useMutation({
@@ -124,14 +137,21 @@ export function ProductsPage() {
 
   const rows = products.data?.slice(0, PAGE_SIZE);
   const hasNext = (products.data?.length ?? 0) > PAGE_SIZE;
-  const show = (next: number) => setParams(next === 1 ? {} : { page: String(next) });
+  const show = (next: number) => setParams({ ...(q ? { q } : {}), ...(next === 1 ? {} : { page: String(next) }) });
 
   return (
     <>
       <PageHeader title="Products" description="What you sell, its price and who supplies it.">
-        {canWrite && editing === null && (
-          <Button onClick={() => setEditing("new")}><Plus /> Add product</Button>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input type="search" aria-label="Search products" placeholder="Search by name or SKU" maxLength={100}
+              value={typed} onChange={(e) => setTyped(e.target.value)} className="h-10 w-72 bg-card pl-9" />
+          </div>
+          {canWrite && editing === null && (
+            <Button onClick={() => setEditing("new")}><Plus /> Add product</Button>
+          )}
+        </div>
       </PageHeader>
       {editing !== null && (
         <ProductForm key={editing === "new" ? "new" : editing.id} product={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
@@ -139,7 +159,10 @@ export function ProductsPage() {
       <ErrorMessage error={products.error} />
       <Card className="gap-0 overflow-hidden py-0">
         {products.isLoading && <TableSkeleton />}
-        {rows?.length === 0 && <EmptyState icon={Package} title="No products yet" text="Add a product, or import a CSV file." />}
+        {rows?.length === 0 && q && (
+          <EmptyState icon={Search} title={`No product matches "${q}"`} text="The search looks inside the name and the SKU." />
+        )}
+        {rows?.length === 0 && !q && <EmptyState icon={Package} title="No products yet" text="Add a product, or import a CSV file." />}
         {!!rows?.length && (
           <Table className="text-base">
             <TableHeader className="bg-muted">
