@@ -36,12 +36,16 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 test("polls while the order moves and stops when it has arrived", async () => {
   answers = [order("payment_pending"), order("shipping_pending", true), order("shipped", true)];
-  const user = userEvent.setup();
+  // A fake clock: the test no longer waits for real seconds, so a busy machine cannot make it late.
+  // It only moves when we move it (and with real time while userEvent types, so sign-in still works).
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
   render(
     <QueryClientProvider client={createQueryClient()}>
       <SessionProvider>
@@ -53,11 +57,14 @@ test("polls while the order moves and stops when it has arrived", async () => {
   );
   await signIn(user);
 
-  await vi.waitFor(() => expect(asked).toBe(3), { timeout: 4000 });
   await screen.findByText("Order details.");
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  // Two polls (1 s each) carry it from payment_pending to shipped; the third answer is the last one.
+  await vi.advanceTimersByTimeAsync(2000);
+  await vi.waitFor(() => expect(asked).toBe(3));
+  // Arrived: ten more seconds of the clock, and nobody asks again.
+  await vi.advanceTimersByTimeAsync(10000);
   expect(asked).toBe(3);
-}, 10000);
+}, 30000);
 
 test("each status marks the right step", () => {
   const states = (o: Timeline) => steps(o).map((s) => s.state);
