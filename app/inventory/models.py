@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, ForeignKeyConstraint, String, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, ForeignKey, ForeignKeyConstraint, Index, String, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -23,6 +23,8 @@ class Stock(Base):
     __table_args__ = (
         UniqueConstraint("warehouse_id", "product_id", name="uq_stock_warehouse_product"),
         UniqueConstraint("organization_id", "id", name="uq_stock_org_id"),
+        # GET /stock-movements?product_id=: finds the stock rows of one product without reading the company's stock (ADR 0017).
+        Index("ix_stock_org_product", "organization_id", "product_id"),
         # Last line of defence: even buggy code cannot store a negative quantity.
         CheckConstraint("quantity >= 0", name="ck_stock_quantity"),
         # Composite FKs: the database rejects a row that mixes two organizations.
@@ -47,6 +49,8 @@ class StockMovement(Base):
     __tablename__ = "stock_movements"
     __table_args__ = (
         CheckConstraint("change <> 0", name="ck_stock_movements_change"),
+        # GET /stock-movements: the history of one stock row, newest first (ADR 0017).
+        Index("ix_stock_movements_org_stock_id", "organization_id", "stock_id", text("id DESC")),
         ForeignKeyConstraint(["organization_id", "stock_id"], ["stock.organization_id", "stock.id"]),
         ForeignKeyConstraint(["organization_id", "order_id"], ["orders.organization_id", "orders.id"]),
     )

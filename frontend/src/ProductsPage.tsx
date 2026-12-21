@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Package, Pencil, Plus, Search } from "lucide-react";
+import { History, Package, Pencil, Plus, Search } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { ConfirmDelete } from "@/components/ConfirmDelete";
 import { EmptyState } from "@/components/EmptyState";
@@ -192,6 +192,9 @@ export function ProductsPage() {
                   </TableCell>
                   <TableCell className="px-5 text-right">
                     <span className="inline-flex gap-1">
+                      <Button size="sm" variant="ghost" asChild>
+                        <Link to={`/movements?product=${product.id}`} aria-label={`History of ${product.name}`}><History /> History</Link>
+                      </Button>
                       {canWrite && (
                         <Button size="sm" variant="ghost" aria-label={`Edit ${product.name}`} onClick={() => setEditing(product)}>
                           <Pencil /> Edit

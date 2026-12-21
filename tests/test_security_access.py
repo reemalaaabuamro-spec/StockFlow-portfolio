@@ -54,6 +54,7 @@ POLICY = {
     ("GET", "/warehouses/{warehouse_id}/stock"): (EVERYONE, lambda w: {}, 404),
     ("POST", "/warehouses/{warehouse_id}/receive"): (
         STAFF, lambda w: {"json": {"product_id": w["product"], "quantity": 5}}, 404),
+    ("GET", "/stock-movements"): (EVERYONE, lambda w: {"params": {"product_id": w["product"]}}, 404),
     ("POST", "/orders"): (EVERYONE, lambda w: {"json": ORDER(w), "headers": with_key({})}, 404),
     ("GET", "/orders"): (EVERYONE, lambda w: {}, "empty"),
     ("GET", "/orders/summary"): (EVERYONE, lambda w: {}, 200),  # B counts B's own, see test_frontend_api

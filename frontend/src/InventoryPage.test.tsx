@@ -59,7 +59,7 @@ async function signInAsNoor() {
   return user;
 }
 
-const quantity = () => screen.getByRole("row", { name: /Noor laptop/ }).lastElementChild?.textContent;
+const quantity = () => screen.getByRole("row", { name: /Noor laptop/ }).children[3]?.textContent; // SKU, product, price, quantity, History
 
 test("shows the stock of the chosen warehouse, zero included", async () => {
   const user = await signInAsNoor();

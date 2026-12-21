@@ -7,6 +7,7 @@ import { ImportPage } from "./ImportPage";
 import { InventoryPage } from "./InventoryPage";
 import { JoinPage } from "./JoinPage";
 import { LoginPage } from "./LoginPage";
+import { MovementsPage } from "./MovementsPage";
 import { NewOrderPage } from "./NewOrderPage";
 import { OrderPage } from "./OrderPage";
 import { OrdersPage } from "./OrdersPage";
@@ -53,6 +54,7 @@ function Screens() {
             <Route path="/orders/new" element={<NewOrderPage />} />
             <Route path="/orders/:id" element={<OrderPage />} />
             <Route path="/inventory" element={<InventoryPage />} />
+            <Route path="/movements" element={<MovementsPage />} />
             <Route path="/products" element={<ProductsPage />} />
             <Route path="/suppliers" element={<SuppliersPage />} />
             <Route path="/conflicts" element={<ConflictsPage />} />

@@ -179,6 +179,7 @@ The benchmarks are separate from Docker and run on the computer itself:
 | [0014](docs/adr/0014-suppliers.md) | Suppliers, an optional link, soft delete |
 | [0015](docs/adr/0015-product-search.md) | Product search without an index |
 | [0016](docs/adr/0016-email-confirmation.md) | Confirming email addresses |
+| [0017](docs/adr/0017-stock-movement-history.md) | Stock movement history: two indexes, no prepared statements |
 
 Incident report: [a burst of orders froze the API](docs/incidents/0001-connection-pool-starvation.md).
 
@@ -196,6 +197,10 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
 - **Product search has no index.** It looks inside the name and the SKU with `ILIKE`. On the largest benchmark
   company (20,000 products) the worst case, a word that matches nothing, took about 20 ms in the database; most
   companies are far smaller ([ADR 0015](docs/adr/0015-product-search.md)). The stock page has no search.
+- **The stock history asks for one product or one warehouse, never both, and never the whole company.** A
+  warehouse with a very long history is the weakest case. The API runs without server-side prepared statements
+  (every statement is planned each time) because a generic plan made that query 20x slower
+  ([ADR 0017](docs/adr/0017-stock-movement-history.md)); the other endpoints were not measured for this.
 - No limit on login attempts and no rate limiting. More in [docs/security.md](docs/security.md).
 - A program that walks the list with the cursor can miss an order that was committed late
   ([ADR 0010](docs/adr/0010-order-list-pagination.md)).

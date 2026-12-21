@@ -1,5 +1,5 @@
-import { Boxes } from "lucide-react";
-import { useSearchParams } from "react-router";
+import { Boxes, History } from "lucide-react";
+import { Link, useSearchParams } from "react-router";
 import { EmptyState } from "@/components/EmptyState";
 import { NativeSelect } from "@/components/NativeSelect";
 import { PageHeader } from "@/components/PageHeader";
@@ -49,6 +49,11 @@ export function InventoryPage() {
   return (
     <>
       <PageHeader title="Products and stock" description="What each warehouse holds right now.">
+        {selected !== null && warehouses.data?.some((w) => w.id === selected) && (
+          <Button variant="outline" size="lg" asChild>
+            <Link to={`/movements?warehouse=${selected}`}><History /> Warehouse history</Link>
+          </Button>
+        )}
         {warehouses.data && warehouses.data.length > 0 && (
           <label className="flex flex-col gap-1 text-sm font-semibold">
             Warehouse
@@ -75,7 +80,8 @@ export function InventoryPage() {
                   <TableHead className="px-5">SKU</TableHead>
                   <TableHead>Product</TableHead>
                   <TableHead className="text-right">Price</TableHead>
-                  <TableHead className="px-5 text-right">Quantity</TableHead>
+                  <TableHead className="text-right">Quantity</TableHead>
+                  <TableHead className="px-5" />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -84,8 +90,13 @@ export function InventoryPage() {
                     <TableCell className="px-5 py-3.5 font-mono text-sm text-muted-foreground">{row.sku}</TableCell>
                     <TableCell className="font-semibold">{row.name}</TableCell>
                     <TableCell className="text-right tabular-nums">{row.price}</TableCell>
-                    <TableCell className={`px-5 text-right font-bold tabular-nums ${row.quantity === 0 ? "text-destructive" : ""}`}>
+                    <TableCell className={`text-right font-bold tabular-nums ${row.quantity === 0 ? "text-destructive" : ""}`}>
                       {row.quantity}
+                    </TableCell>
+                    <TableCell className="px-5 text-right">
+                      <Button size="sm" variant="ghost" asChild>
+                        <Link to={`/movements?product=${row.product_id}`} aria-label={`History of ${row.name}`}><History /> History</Link>
+                      </Button>
                     </TableCell>
                   </TableRow>
                 ))}

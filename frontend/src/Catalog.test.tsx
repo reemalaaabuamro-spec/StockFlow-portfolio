@@ -156,7 +156,7 @@ test("searching sends one request when the typing stops, and the list is what th
   await user.type(screen.getByLabelText("Search products"), "plan");
 
   await vi.waitFor(() => expect(screen.queryByText("Hammer")).toBeNull()); // Plane was there before, Hammer goes
-  expect(screen.getByText("Plane")).toBeTruthy();
+  await screen.findByText("Plane"); // the list may be empty for a moment while the answer comes
   expect(asked).toEqual(["(none)", "plan"]); // not "p", "pl", "pla"
 });
 
