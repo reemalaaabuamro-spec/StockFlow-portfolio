@@ -16,3 +16,4 @@ StockFlow_Engineering_Project_Guide.pdf
 # Frontend
 frontend/node_modules/
 frontend/dist/
+*.tsbuildinfo
