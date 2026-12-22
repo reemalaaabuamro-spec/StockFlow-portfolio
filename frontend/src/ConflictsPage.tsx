@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Play, ShieldCheck, XCircle } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -22,6 +22,38 @@ const REASONS: Record<string, string> = {
   declined_after_success: "The provider reports a decline for a payment we recorded as paid",
 };
 
+type Decision = "continue" | "cancel";
+
+/** What each choice does, per reason that holds the order (app/payments/routes.py, ADR 0020). */
+const CHOICES: Record<string, Record<Decision, string>> = {
+  succeeded_after_failure: {
+    continue: "The money arrived. The stock is taken again and the order is shipped.",
+    cancel: "Refund the payment in the provider dashboard first. The order stays failed; the stock is not touched.",
+  },
+  declined_after_success: {
+    continue: "The payment stands (for example, the decline was reversed). Shipping goes on.",
+    cancel: "The money is gone. The stock comes back and the shipment is cancelled.",
+  },
+};
+
+/** A late decline once the goods may have left: Continue only records that; the money is still missing. */
+const GOODS_LEFT =
+  "The goods may already be on their way. Continue records that; collect the payment or arrange a return outside StockFlow, and say what you did in the note.";
+
+function choiceText(conflict: Conflict, decision: Decision): string {
+  const left = conflict.shipment !== null && ["sent", "created"].includes(conflict.shipment.status);
+  if (conflict.reason === "declined_after_success" && decision === "continue" && left) return GOODS_LEFT;
+  return CHOICES[conflict.reason][decision];
+}
+
+/** The server refuses these too; here they only explain why the button is off. */
+function cannotCancel(conflict: Conflict): string | null {
+  if (conflict.reason !== "declined_after_success" || !conflict.shipment) return null;
+  if (conflict.shipment.status === "needs_review") return "Resolve the shipping review first.";
+  if (conflict.shipment.status !== "pending") return "The goods may already be at the shipping provider.";
+  return null;
+}
+
 interface Conflict {
   id: number;
   order_id: number;
@@ -36,7 +68,13 @@ interface Conflict {
   webhook_at: string;
   shipment: { status: string; tracking_number: string | null } | null;
   items: { product_id: number; quantity: number; available: number }[];
+  decision: Decision | null;
   closed: { by: string; at: string; note: string } | null;
+}
+
+/** Closed before decisions existed, and its order is still held: it may be decided once. */
+function undecided(conflict: Conflict) {
+  return conflict.closed !== null && conflict.decision === null && conflict.reason in CHOICES && conflict.order_status === "payment_conflict";
 }
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
@@ -56,10 +94,13 @@ function CloseForm({ conflict }: { conflict: Conflict }) {
   const refresh = () =>
     Promise.all(["conflicts", "dashboard"].map((name) => queryClient.invalidateQueries({ queryKey: scoped(name) })));
 
+  const choices = CHOICES[conflict.reason];
   const close = useMutation({
-    mutationFn: () => api(`/payment-conflicts/${conflict.id}/close`, { method: "POST", body: { note } }),
-    onSuccess: async () => {
-      toast.success(`Conflict of order #${conflict.order_id} closed`);
+    mutationFn: (decision: Decision | undefined) =>
+      api(`/payment-conflicts/${conflict.id}/close`, { method: "POST", body: decision ? { note, decision } : { note } }),
+    onSuccess: async (_, decision) => {
+      const done = decision === "continue" ? "continued" : decision === "cancel" ? "cancelled" : "closed";
+      toast.success(decision ? `Order #${conflict.order_id} ${done}` : `Conflict of order #${conflict.order_id} closed`);
       await refresh();
     },
     onError: async (error) => {
@@ -70,8 +111,10 @@ function CloseForm({ conflict }: { conflict: Conflict }) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    close.mutate();
+    close.mutate(undefined); // only the plain Close button submits: the two choices are type="button"
   }
+  const empty = note.trim() === ""; // a note of spaces is refused by the server too
+  const noCancel = cannotCancel(conflict);
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-2 border-t pt-4">
@@ -86,10 +129,25 @@ function CloseForm({ conflict }: { conflict: Conflict }) {
           className="rounded-md border border-input bg-card p-3 font-normal outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         />
       </label>
-      {/* A note of spaces is refused by the server too; the button only saves the round trip. */}
-      <Button className="self-start" disabled={close.isPending || note.trim() === ""}>
-        <CheckCircle2 /> {close.isPending ? "Closing…" : "Close conflict"}
-      </Button>
+      {choices ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          {(["continue", "cancel"] as const).map((decision) => (
+            <div key={decision} className="flex flex-col gap-2 rounded-lg border p-3">
+              <Button type="button" className="self-start" variant={decision === "cancel" ? "destructive" : "default"}
+                disabled={close.isPending || empty || (decision === "cancel" && noCancel !== null)}
+                onClick={() => close.mutate(decision)}>
+                {decision === "continue" ? <Play /> : <XCircle />} {decision === "continue" ? "Continue order" : "Cancel order"}
+              </Button>
+              <p className="text-sm text-muted-foreground">{choiceText(conflict, decision)}</p>
+              {decision === "cancel" && noCancel && <p className="text-sm font-semibold">{noCancel}</p>}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Button className="self-start" disabled={close.isPending || empty}>
+          <CheckCircle2 /> {close.isPending ? "Closing…" : "Close conflict"}
+        </Button>
+      )}
     </form>
   );
 }
@@ -148,16 +206,19 @@ export function ConflictsPage() {
                 Payment reference <span className="font-mono">{conflict.reference}</span>.{" "}
                 {conflict.items.map((i) => `Product ${i.product_id}: ${i.quantity} ordered, ${i.available} in stock now`).join(" · ")}
               </p>
-              {conflict.closed ? (
+              {conflict.closed && (
                 <div className="rounded-lg bg-muted p-3">
                   <p className="font-semibold">
                     Closed by {conflict.closed.by} · <Time value={conflict.closed.at} />
+                    {conflict.decision && ` · order ${conflict.decision === "continue" ? "continued" : "cancelled"}`}
                   </p>
                   <p>{conflict.closed.note}</p>
                 </div>
-              ) : (
-                <CloseForm conflict={conflict} />
               )}
+              {undecided(conflict) && (
+                <p className="font-semibold">Closed before decisions existed, and the order is still held. Decide what happens to it:</p>
+              )}
+              {(!conflict.closed || undecided(conflict)) && <CloseForm conflict={conflict} />}
             </CardContent>
           </Card>
         ))}

@@ -2036,6 +2036,21 @@
             "maxLength": 2000,
             "minLength": 1,
             "title": "Note"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "continue",
+                  "cancel"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
           }
         },
         "additionalProperties": false,

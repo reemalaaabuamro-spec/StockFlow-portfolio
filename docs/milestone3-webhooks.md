@@ -46,7 +46,8 @@ A conflict means the provider contradicts itself or us. It is logged as an error
 - Admins list conflicts: order id, who created the order, amount, provider reference, void time, webhook
   time, what the provider claimed, and the current available quantity of each item.
 - An admin closes a conflict with a note, after refunding or contacting the customer outside the system.
-  There is no automatic refund.
+  There is no automatic refund. A conflict that holds its order is closed with a decision, continue or cancel
+  ([ADR 0020](adr/0020-conflict-decisions.md)); a wrong amount is closed with a note only.
 - Closing is written to an append-only `audit_log` (who, when, note) in the same transaction.
 - **Shipping (not built yet) must refuse an order that is `payment_conflict` or has an open conflict.**
 - There is no customer record yet, so "customer" is the user who created the order.

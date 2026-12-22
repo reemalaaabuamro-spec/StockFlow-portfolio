@@ -57,10 +57,8 @@ The rest of the 27 ms is the request itself (a plain `GET /orders` page took 14-
 - **A closed conflict keeps counting.** Closing a payment conflict does not change its order (ADR 0008), so an order
   in `payment_conflict` stays in Needs attention for good, although nobody can act on it any more (found in the demo
   data: one order, its conflict closed with a note). Counting only orders with an open conflict was refused: the card
-  would then disagree with the Needs attention tab, which filters by status. **Known limit**, in the README. Next step,
-  its own milestone: Continue or Cancel when closing, locking the attempt, then the order, as the webhook does (ADR
-  0008), and a conditional update (`WHERE status = 'payment_conflict'`): if a webhook changed the order first, Continue
-  gets a 409 instead of deciding on a status that is no longer there.
+  would then disagree with the Needs attention tab, which filters by status. **Solved by ADR 0020** (2026-12-22):
+  closing such a conflict now continues or cancels its order, and one closed before that can still be decided once.
 - The Stock page could not add a warehouse or receive stock, so the checklist's first step led nowhere: the page now has
   both (admin and manager). The server always checked the role; the page only hides the forms.
 

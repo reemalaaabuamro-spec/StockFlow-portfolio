@@ -183,6 +183,7 @@ The benchmarks are separate from Docker and run on the computer itself:
 | [0017](docs/adr/0017-stock-movement-history.md) | Stock movement history: two indexes, a custom plan for one query |
 | [0018](docs/adr/0018-dashboard.md) | The dashboard: one endpoint, counts only where an index makes them cheap |
 | [0019](docs/adr/0019-session-cookie.md) | The browser's session: an HttpOnly cookie, Origin checked, one account per tab |
+| [0020](docs/adr/0020-conflict-decisions.md) | Closing a payment conflict continues or cancels its order |
 
 Incident report: [a burst of orders froze the API](docs/incidents/0001-connection-pool-starvation.md).
 
@@ -208,10 +209,6 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
 - **Low stock means fewer than 10 pieces in one warehouse, for every product.** A product that was never received is
   not counted. Next step: a threshold per product ([ADR 0018](docs/adr/0018-dashboard.md)). The Active and Shipped
   tabs of the order list show no count, on purpose: counting them would read every order of the company.
-- **Closing a payment conflict does not move its order.** The order stays `payment_conflict` for good, its
-  shipment stays on hold, and it keeps counting under "Needs attention" although nobody can do anything more
-  ([ADR 0008](docs/adr/0008-payment-webhooks.md), [ADR 0018](docs/adr/0018-dashboard.md)). Next step: the admin
-  chooses Continue or Cancel when closing.
 - **One account per browser.** The session is one cookie for every tab: signing in to another company in one tab
   moves the others to it (each says so). The demo company switch therefore switches every tab. Logging out removes
   the cookie but does not revoke it; the session ends after its hour, also while working. `/docs` with **Authorize**

@@ -81,6 +81,7 @@ class PaymentConflict(Base):
     __table_args__ = (
         UniqueConstraint("attempt_id", "reason", name="uq_payment_conflicts_attempt_reason"),
         ForeignKeyConstraint(["organization_id", "order_id"], ["orders.organization_id", "orders.id"]),
+        CheckConstraint("decision IS NULL OR decision IN ('continue', 'cancel')", name="ck_payment_conflicts_decision"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -92,3 +93,5 @@ class PaymentConflict(Base):
     claimed_amount: Mapped[Decimal] = mapped_column(Numeric(20, 2))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # What the admin decided for the order it held (ADR 0020). None: an amount mismatch, or closed before decisions.
+    decision: Mapped[str | None] = mapped_column(String(20))

@@ -18,13 +18,14 @@ class Shipment(Base):
     """One per paid order. The row is also the work queue for the shipping worker.
 
     pending: not at the provider as far as we know. sent: may be there, look it up first.
+    cancelled: its order was cancelled when a payment conflict was closed (ADR 0020); never sent.
     """
 
     __tablename__ = "shipments"
     __table_args__ = (
         UniqueConstraint("order_id", name="uq_shipments_order"),
         UniqueConstraint("reference", name="uq_shipments_reference"),
-        CheckConstraint("status IN ('pending', 'sent', 'created', 'needs_review')", name="ck_shipments_status"),
+        CheckConstraint("status IN ('pending', 'sent', 'created', 'needs_review', 'cancelled')", name="ck_shipments_status"),
         ForeignKeyConstraint(["organization_id", "order_id"], ["orders.organization_id", "orders.id"]),
     )
 

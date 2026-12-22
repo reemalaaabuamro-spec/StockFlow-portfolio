@@ -251,9 +251,11 @@ def test_payment_conflict_order_is_never_shipped(fake, shop, client):
 
     assert service.run_pending() == 0
     [conflict] = client.get("/payment-conflicts", headers=shop.headers).json()
-    client.post(f"/payment-conflicts/{conflict['id']}/close", json={"note": "not paid"}, headers=shop.headers)
-    assert service.run_pending() == 0
-    assert (shop.status(order_id), ledger(fake)["create_calls"]) == ("payment_conflict", 0)
+    body = {"note": "not paid", "decision": "cancel"}
+    assert client.post(f"/payment-conflicts/{conflict['id']}/close", json=body, headers=shop.headers).status_code == 200
+    assert service.run_pending() == 0  # the shipment is cancelled, not only its order
+    assert (shop.status(order_id), shipment(order_id).status, ledger(fake)["create_calls"]) == (
+        "payment_failed", "cancelled", 0)
 
 
 @pytest.mark.parametrize("first,shipped", [("create_then_timeout", 1), ("timeout_no_create", 0)])

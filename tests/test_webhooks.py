@@ -222,14 +222,15 @@ def test_closing_is_admin_only_private_and_audited(fake, shop, client, register)
     assert client.post(url, json={"note": "x"}, headers=quds).status_code == 404
     assert client.post(url, json={"note": "   "}, headers=shop.headers).status_code == 422
 
-    closed = client.post(url, json={"note": "Refunded in the provider dashboard"}, headers=shop.headers).json()["closed"]
+    body = {"note": "Refunded in the provider dashboard", "decision": "cancel"}
+    closed = client.post(url, json=body, headers=shop.headers).json()["closed"]
     assert (closed["by"], closed["note"]) == ("admin@noor.example.com", "Refunded in the provider dashboard")
     assert closed["at"]
-    assert client.post(url, json={"note": "again"}, headers=shop.headers).status_code == 409
+    assert client.post(url, json={"note": "again", "decision": "continue"}, headers=shop.headers).status_code == 409
     assert rows(AuditLog) == 1
     assert client.get("/payment-conflicts", headers=shop.headers).json() == []
     assert len(client.get("/payment-conflicts?open_only=false", headers=shop.headers).json()) == 1
-    assert shop.status(order_id) == "payment_conflict"  # closing does not make it shippable
+    assert shop.status(order_id) == "payment_failed"  # the decision moved it (ADR 0020)
 
     with Session(engine) as db:
         db.execute(text("UPDATE memberships SET role = 'manager'"))

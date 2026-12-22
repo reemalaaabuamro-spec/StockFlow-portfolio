@@ -1,21 +1,29 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.audit.models import AuditLog
 from app.auth.models import Membership, User
 from app.auth.security import require_role
 from app.db import get_db
+from app.inventory import service as inventory
 from app.inventory.models import Stock
 from app.orders.models import Order, OrderItem
 from app.payments import webhooks
 from app.payments.models import PaymentAttempt, PaymentConflict
 from app.shipping.models import Shipment
+from app.shipping.service import queue_shipment
 
 router = APIRouter(tags=["payments"])
 
 CLOSE_ACTION = "payment_conflict.closed"
+DECIDE_ACTION = "payment_conflict.decided"  # a conflict closed before decisions existed (ADR 0020)
+HOLDS_ORDER = ("succeeded_after_failure", "declined_after_success")  # these set the order to payment_conflict
+# declined_after_success + continue: the order goes back to where its shipment says it is
+STATUS_OF_SHIPMENT = {"pending": "paid", "sent": "shipping_pending", "needs_review": "shipping_review", "created": "shipped"}
 MAX_WEBHOOK_BYTES = 10_000
 
 
@@ -86,6 +94,7 @@ def conflict_view(db: Session, conflict: PaymentConflict) -> dict:
         if shipment is None
         else {"status": shipment.status, "tracking_number": shipment.tracking_number},
         "items": [{"product_id": p, "quantity": q, "available": a} for p, q, a in items],
+        "decision": conflict.decision,
         "closed": None
         if closing is None
         else {"by": db.get(User, closing.user_id).email, "at": closing.created_at, "note": closing.note},
@@ -111,6 +120,54 @@ class CloseIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     note: str = Field(min_length=1, max_length=2000)
+    # Required when the conflict holds its order, refused for an amount mismatch (ADR 0020).
+    decision: Literal["continue", "cancel"] | None = None
+
+
+def _order_items(db: Session, order: Order) -> dict[int, int]:
+    return dict(db.execute(select(OrderItem.product_id, OrderItem.quantity).where(OrderItem.order_id == order.id)).all())
+
+
+def _decide(db: Session, conflict: PaymentConflict, decision: str) -> None:
+    """Move the held order. Locks: shipment, then order, then stock: the order every other writer uses."""
+    shipment = db.scalar(select(Shipment).where(Shipment.order_id == conflict.order_id).with_for_update())
+    order = db.get(Order, conflict.order_id)
+    if conflict.reason == "succeeded_after_failure":
+        new_status = "paid" if decision == "continue" else "payment_failed"
+    elif decision == "continue":
+        new_status = STATUS_OF_SHIPMENT[shipment.status]
+    elif shipment.status == "needs_review":
+        raise HTTPException(409, "The shipment is waiting for a shipping review. Resolve that review first, then decide.")
+    elif shipment.status != "pending":
+        raise HTTPException(409, "The goods may already be at the shipping provider, so the order cannot be cancelled here.")
+    else:
+        new_status = "payment_failed"
+
+    # Conditional: if anything moved the order first, this changes no row and nothing is decided twice.
+    moved = db.scalar(
+        update(Order)
+        .where(Order.id == order.id, Order.status == "payment_conflict")
+        .values(status=new_status)
+        .returning(Order.id)
+    )
+    if moved is None:
+        raise HTTPException(409, "The order is no longer held by this conflict. Reload to see what changed.")
+
+    if conflict.reason == "succeeded_after_failure" and decision == "continue":
+        # The failure gave the stock back, so it is taken again; it may have been sold meanwhile.
+        try:
+            inventory.reserve(db, order.organization_id, order.warehouse_id, _order_items(db, order), order.id)
+        except inventory.InsufficientStock as error:
+            raise HTTPException(
+                409, f"Not enough stock of product {error.product_id} to continue. Receive stock or cancel the order."
+            )
+        queue_shipment(db, order)
+    elif conflict.reason == "declined_after_success" and decision == "cancel":
+        inventory.release(db, order.organization_id, order.warehouse_id, _order_items(db, order), order.id)
+        shipment.status = "cancelled"  # the worker reads the shipment, not the order
+    elif shipment is not None and shipment.status == "pending":
+        # The 24-hour shipping limit counts from queued_at: the hold is not the shipment's fault.
+        shipment.queued_at = shipment.next_run_at = func.now()
 
 
 @router.post("/payment-conflicts/{conflict_id}/close")
@@ -120,24 +177,51 @@ def close_conflict(
     membership: Membership = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ):
-    conflict = db.scalar(
-        select(PaymentConflict)
-        .where(PaymentConflict.id == conflict_id, PaymentConflict.organization_id == membership.organization_id)
-        .with_for_update()
+    found = db.scalar(
+        select(PaymentConflict.attempt_id).where(
+            PaymentConflict.id == conflict_id, PaymentConflict.organization_id == membership.organization_id
+        )
     )
-    if conflict is None:
+    if found is None:
         raise HTTPException(404, "Conflict not found")
-    if conflict.closed_at is not None:
+    # The attempt first, as the webhook does: whoever holds it is the only one changing this payment,
+    # so the conflict read after it is the latest (a second admin waits here, then sees it closed).
+    db.scalar(select(PaymentAttempt.id).where(PaymentAttempt.id == found).with_for_update())
+    conflict = db.scalar(select(PaymentConflict).where(PaymentConflict.id == conflict_id))
+
+    holds = conflict.reason in HOLDS_ORDER
+    if holds and data.decision is None:
+        raise HTTPException(422, "Choose continue or cancel: this conflict holds its order")
+    if not holds and data.decision is not None:
+        raise HTTPException(422, "This conflict does not hold its order, so there is nothing to decide")
+    # Closed before decisions existed: it may still be decided once. If its order moved on since, the
+    # conditional update in _decide refuses it.
+    late = conflict.closed_at is not None and conflict.decision is None and holds
+    if conflict.closed_at is not None and not late:
         raise HTTPException(409, "Conflict is already closed")
-    conflict.closed_at = func.now()
+    other = db.scalar(
+        select(PaymentConflict.id).where(
+            PaymentConflict.order_id == conflict.order_id,
+            PaymentConflict.id != conflict.id,
+            PaymentConflict.closed_at.is_(None),
+        )
+    )
+    if holds and other is not None:
+        raise HTTPException(409, f"Order #{conflict.order_id} has another open conflict (#{other}). Close that one first.")
+
+    if holds:
+        _decide(db, conflict, data.decision)
+        conflict.decision = data.decision
+    if not late:
+        conflict.closed_at = func.now()
     db.add(
         AuditLog(
             organization_id=membership.organization_id,
             user_id=membership.user_id,
-            action=CLOSE_ACTION,
+            action=DECIDE_ACTION if late else CLOSE_ACTION,
             entity_id=conflict.id,
-            note=data.note,
+            note=f"{data.decision}: {data.note}" if late else data.note,
         )
     )
-    db.commit()  # the closing and its audit record are one transaction
+    db.commit()  # the decision, the order, the stock, the shipment and the audit record are one transaction
     return conflict_view(db, conflict)
