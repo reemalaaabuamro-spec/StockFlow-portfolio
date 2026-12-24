@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { ConfirmPage } from "./ConfirmPage";
 import { ConflictsPage } from "./ConflictsPage";
+import { ForgotPage } from "./ForgotPage";
 import { ImportPage } from "./ImportPage";
 import { InventoryPage } from "./InventoryPage";
 import { JoinPage } from "./JoinPage";
@@ -14,6 +15,7 @@ import { OrdersPage } from "./OrdersPage";
 import { PendingOrderProvider } from "./pendingOrder";
 import { ProductsPage } from "./ProductsPage";
 import { RegisterPage } from "./RegisterPage";
+import { ResetPage } from "./ResetPage";
 import { useSession } from "./session";
 import { SuppliersPage } from "./SuppliersPage";
 import { TeamPage } from "./TeamPage";
@@ -37,7 +39,9 @@ function Screens() {
   // After a refresh: the cookie may still be there. Asking takes a moment; the login page would only flash.
   if (restoring) return <p className="p-8 text-muted-foreground">Loading…</p>;
 
+  if (pathname === "/reset") return <ResetPage />; // signed in or not: the link is for whoever opens it
   if (!session && !(busy && wasSignedIn)) {
+    if (pathname === "/forgot") return <ForgotPage />;
     if (pathname === "/register") return <RegisterPage />;
     if (pathname === "/join") return <JoinPage />;
     if (pathname === "/confirm") return <ConfirmPage />;
@@ -53,6 +57,7 @@ function Screens() {
             <Route path="/register" element={<Navigate to="/orders" replace />} />
             <Route path="/join" element={<Navigate to="/orders" replace />} />
             <Route path="/confirm" element={<Navigate to="/orders" replace />} />
+            <Route path="/forgot" element={<Navigate to="/orders" replace />} />
             <Route path="/orders" element={<OrdersPage />} />
             <Route path="/orders/new" element={<NewOrderPage />} />
             <Route path="/orders/:id" element={<OrderPage />} />

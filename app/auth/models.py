@@ -26,6 +26,10 @@ class User(Base):
     confirm_code_hash: Mapped[str | None] = mapped_column(String(64), unique=True)  # never the code itself
     confirm_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     confirm_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A forgotten password (app/auth/reset.py).
+    reset_code_hash: Mapped[str | None] = mapped_column(String(64), unique=True)  # never the code itself
+    reset_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reset_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Membership(Base):
@@ -37,6 +41,18 @@ class Membership(Base):
     organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     role: Mapped[str] = mapped_column(String(20))
+    # A token names the version it was made for; raising this ends every token given out so far (ADR 0022).
+    token_version: Mapped[int] = mapped_column(default=0, server_default="0")
+
+
+class AttemptCount(Base):
+    """How often something was tried in the current window (app/auth/limits.py)."""
+
+    __tablename__ = "attempt_counts"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)  # a hash of what is limited
+    count: Mapped[int]
+    resets_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Invitation(Base):

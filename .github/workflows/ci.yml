@@ -82,6 +82,21 @@ jobs:
           test "$forged" = 403
       - name: A second start keeps the secrets and the data
         run: docker compose down && docker compose up --detach --wait && python scripts/smoke.py
+      - name: A backup restores into an empty installation (docs/backup.md)
+        run: |
+          count() { docker compose exec -T db psql -U stockflow -tAc "SELECT count(*), sum(total_amount) FROM orders" stockflow; }
+          before=$(count)
+          docker compose exec -T db pg_dump -U stockflow --format=custom --file=/tmp/stockflow.dump stockflow
+          docker compose cp db:/tmp/stockflow.dump stockflow.dump
+          docker compose cp api:/data/imports imports-backup
+          docker compose down --volumes
+          docker compose up --detach --wait db
+          docker compose cp stockflow.dump db:/tmp/stockflow.dump
+          docker compose exec -T db pg_restore -U stockflow --dbname=stockflow --exit-on-error --no-owner /tmp/stockflow.dump
+          docker compose up --detach --wait
+          docker compose cp imports-backup/. api:/data/imports
+          test -n "$before" && test "$(count)" = "$before"
+          python scripts/smoke.py
       - name: The documented test command works
         run: docker compose run --rm tests
       - if: failure()

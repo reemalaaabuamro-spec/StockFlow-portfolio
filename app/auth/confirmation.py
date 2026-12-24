@@ -13,12 +13,13 @@ an account whose password a stranger chose.
 import secrets
 from datetime import timedelta
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app import mail
+from app.auth import limits
 from app.auth.models import User
 from app.auth.security import check_password, code_hash
 from app.db import get_db
@@ -94,8 +95,9 @@ def confirm(data: ConfirmIn, db: Session = Depends(get_db)):
 
 
 @router.post("/resend-confirmation", status_code=202)
-def resend(data: ResendIn, background: BackgroundTasks, db: Session = Depends(get_db)):
+def resend(data: ResendIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
     require_mail()
+    limits.count_mail(db, "resend", request)
     email = data.email.lower()
     code = new_code()
     # One statement decides: the account exists, waits for confirmation, and was not mailed in the last

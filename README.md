@@ -9,6 +9,13 @@ the evidence.
 Actions. A modular monolith with one database; queues are tables in it. A web page in React and
 TypeScript (Vite, TanStack Query, Tailwind CSS) uses the same API as any other client.
 
+![The order list of a demo company, with what needs attention above it](docs/images/orders.png)
+
+| | |
+|---|---|
+| ![An order and the steps it went through](docs/images/order.png) | ![A payment conflict waiting for an admin's decision](docs/images/conflict.png) |
+| ![The stock of a warehouse](docs/images/stock.png) | ![The members of a company and their roles](docs/images/team.png) |
+
 ## What it guarantees, and where to see it
 
 - 100 simultaneous orders for 10 units sell exactly 10.
@@ -184,6 +191,9 @@ The benchmarks are separate from Docker and run on the computer itself:
 | [0018](docs/adr/0018-dashboard.md) | The dashboard: one endpoint, counts only where an index makes them cheap |
 | [0019](docs/adr/0019-session-cookie.md) | The browser's session: an HttpOnly cookie, Origin checked, one account per tab |
 | [0020](docs/adr/0020-conflict-decisions.md) | Closing a payment conflict continues or cancels its order |
+| [0021](docs/adr/0021-attempt-limits.md) | Limits on sign-in attempts and emails, counted in the database |
+| [0022](docs/adr/0022-password-reset.md) | A forgotten password, and ending every session |
+| [0023](docs/adr/0023-members.md) | Changing roles and removing members, never the last admin |
 
 Incident report: [a burst of orders froze the API](docs/incidents/0001-connection-pool-starvation.md).
 
@@ -192,9 +202,8 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
 - **Emails are sent once, after the answer, by the API process itself.** If it stops in between, the email is
   lost (the person asks again with "Resend email"). There is no queue, no retry and no handling of bounces.
   Only Mailpit was tried; real mail would also need SPF and DKIM set up for the sending domain.
-- The only limit on emails is one confirmation email a minute per account. Registering many addresses, or
-  inviting many, is not limited at all, so the application could be used to send our emails to strangers.
-  An invitation shows the company name its registrant typed (on one line, plain text).
+- Emails are limited per account, client and company ([ADR 0021](docs/adr/0021-attempt-limits.md)), so only a few
+  can go to strangers. An invitation shows the company name its registrant typed (on one line, plain text).
 - An account that never confirms stays in the database until the same address registers again.
 - **Product search has no index.** It looks inside the name and the SKU with `ILIKE`. On the largest benchmark
   company (20,000 products) the worst case, a word that matches nothing, took about 20 ms in the database; most
@@ -213,7 +222,7 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
   the cookie but does not revoke it; the session ends after its hour, also while working. `/docs` with **Authorize**
   in a browser also signed in to the page sends both and is refused (400): use another browser profile
   ([ADR 0019](docs/adr/0019-session-cookie.md)).
-- No limit on login attempts and no rate limiting. More in [docs/security.md](docs/security.md).
+- Sign-in attempts are limited per IP address and account; other endpoints have no limit. More in [docs/security.md](docs/security.md).
 - A program that walks the list with the cursor can miss an order that was committed late
   ([ADR 0010](docs/adr/0010-order-list-pagination.md)).
 - **A refresh during an order with an unknown outcome can create a duplicate.** When no answer arrives, the
@@ -222,11 +231,9 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
   order list before reordering.
 - The web page cannot list past CSV imports, because the API has no such endpoint. An import is reachable
   only by its address (`/import?job=3`).
-- A customer notification that was given up shows only in `GET /orders/{id}` and the worker's log, and is sent again
-  only through the API: the web page has no button for it ([ADR 0009](docs/adr/0009-shipping.md)).
-- No monitoring, request ids or alerts; no backup and restore practice; nothing is deployed; no HTTPS.
-- Not built: expiry of reservations, removing a member or changing
-  a role, linting in CI.
+- No monitoring, request ids or alerts; backups are made by hand
+  ([how](docs/backup.md)); nothing is deployed; no HTTPS.
+- Not built: expiry of reservations, linting in CI.
 - Payments and shipping are simulated. All data is synthetic.
 
 ## Lessons
@@ -295,3 +302,7 @@ Orders and imports need their processes, each in its own terminal:
 `python -m app.shipping.worker`, `python -m app.imports.worker`.
 Tests: `.venv\Scripts\python -m pytest`. A kill-the-workers demonstration:
 `python -m scripts.demo_milestone3` (erases the `_test` database).
+
+## License
+
+[MIT](LICENSE)

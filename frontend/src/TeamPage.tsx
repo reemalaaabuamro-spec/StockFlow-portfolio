@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { Me } from "./session";
 import { useApi, useApiQuery, useScopedKey } from "./session";
 import { ErrorMessage } from "./ErrorMessage";
+import { Members } from "./Members";
 
 const PAGE_LIMIT = 100;
 
@@ -72,7 +73,7 @@ export function TeamPage() {
 
   return (
     <>
-      <PageHeader title="Team" description="Invite someone to your company. They choose their own password." />
+      <PageHeader title="Team" description="Who is in your company, what they may do, and who is invited." />
       <Card className="mb-6">
         <CardContent className="flex flex-col gap-4">
           <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
@@ -110,6 +111,8 @@ export function TeamPage() {
           )}
         </CardContent>
       </Card>
+
+      <Members />
 
       <h2 className="mb-3 text-xl font-bold">Open invitations</h2>
       <ErrorMessage error={invitations.error} />
