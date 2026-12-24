@@ -103,3 +103,36 @@ jobs:
         run: docker compose logs --no-color
       - if: always()
         run: docker compose down --volumes
+
+  demo:  # the image of the live demo, with about what a free host gives it (docs/deploy.md)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --file deploy/demo/Dockerfile --tag stockflow-demo .
+      - name: It starts and works with 512 MB of memory and a tenth of a processor
+        run: |
+          docker run --detach --name demo --memory 512m --memory-swap 512m --cpus 0.1 --env PORT=10000 --publish 10000:10000 stockflow-demo
+          start=$SECONDS
+          until curl --fail --silent --max-time 5 http://127.0.0.1:10000/api/ready; do
+            test $((SECONDS - start)) -lt 240
+            test "$(docker inspect --format '{{.State.Running}}' demo)" = true
+            sleep 1
+          done
+          echo " after $((SECONDS - start)) s"
+          curl --fail --silent http://127.0.0.1:10000/orders/3 | grep -q '<div id="root">'
+          token=$(curl --fail --silent --header "Content-Type: application/json" \
+            --data '{"email": "admin@noor.example.com", "password": "demo-pass-123"}' http://127.0.0.1:10000/api/auth/login \
+            | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
+          order=$(curl --fail --silent --header "Authorization: Bearer $token" --header "Content-Type: application/json" \
+            --header "Idempotency-Key: ci" --data '{"warehouse_id": 1, "payment_token": "tok_ok", "items": [{"product_id": 1, "quantity": 1}]}' \
+            http://127.0.0.1:10000/api/orders | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
+          for _ in $(seq 60); do
+            status=$(curl --fail --silent --header "Authorization: Bearer $token" http://127.0.0.1:10000/api/orders/$order \
+              | python3 -c 'import json, sys; print(json.load(sys.stdin)["status"])')
+            test "$status" = shipped && break
+            sleep 1
+          done
+          docker stats --no-stream demo
+          test "$status" = shipped
+      - if: failure()
+        run: docker logs demo

@@ -8,5 +8,8 @@ docs
 **/__pycache__
 .pytest_cache
 *.pdf
-# the frontend has its own image
-frontend
+# the demo image also builds the page, from its source only
+frontend/node_modules
+frontend/dist
+frontend/.env
+frontend/.env.*

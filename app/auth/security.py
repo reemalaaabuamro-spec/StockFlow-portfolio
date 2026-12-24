@@ -134,10 +134,10 @@ def session_kind(request: Request) -> Literal["cookie", "bearer"]:
     A page elsewhere is refused: it could otherwise sign our user in to an account of its own (login CSRF).
     The API's own pages (/docs) are same-origin: they get the token too, to paste into "Authorize"."""
     origin = request.headers.get("origin")
+    if from_our_page(request):  # first: the page and the API may share one address (scripts/demo_server.py)
+        return "cookie"
     if origin is None or origin == f"{request.url.scheme}://{request.headers.get('host')}":
         return "bearer"
-    if from_our_page(request):
-        return "cookie"
     raise HTTPException(403, "This request did not come from the StockFlow page")
 
 

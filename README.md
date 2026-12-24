@@ -232,7 +232,7 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
 - The web page cannot list past CSV imports, because the API has no such endpoint. An import is reachable
   only by its address (`/import?job=3`).
 - No monitoring, request ids or alerts; backups are made by hand
-  ([how](docs/backup.md)); nothing is deployed; no HTTPS.
+  ([how](docs/backup.md)); a free live demo can be put online ([how](docs/deploy.md)), a real installation has not been.
 - Not built: expiry of reservations, linting in CI.
 - Payments and shipping are simulated. All data is synthetic.
 

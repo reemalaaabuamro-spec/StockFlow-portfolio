@@ -71,5 +71,5 @@ session cookie: 14 on the server, 9 on the page) and a test failed every time.
 - `HttpOnly` keeps a script from reading the session, not from using it while the page is open. `Secure` is set only when the page is on HTTPS, which nothing is yet.
 - PostgreSQL's own error text can quote a row's values (`DETAIL`); only known shapes get masked.
 - Isolation lives in the application's queries. The database does not enforce it: no row level security, by decision ([ADR 0012](adr/0012-tenant-isolation-in-the-application.md)).
-- Dependencies are not scanned for known vulnerabilities. No HTTPS: nothing is deployed yet.
+- Dependencies are not scanned for known vulnerabilities. Docker Compose has no HTTPS; the [demo](deploy.md) gets it from its host.
 - The history scan knows this machine's secrets and a few patterns, not every possible secret.
