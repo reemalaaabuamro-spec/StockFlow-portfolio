@@ -1586,7 +1586,63 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RetryShippingIn"
+                "$ref": "#/components/schemas/RetryIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orders/{order_id}/notification/retry": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Retry Notification",
+        "description": "Sends the \"order shipped\" notification again after the worker gave up. The same key as before, so a receiver\nthat did get it once ignores this one.",
+        "operationId": "retry_notification_orders__order_id__notification_retry_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryIn"
               }
             }
           }
@@ -2404,7 +2460,7 @@
         ],
         "title": "ResolveIn"
       },
-      "RetryShippingIn": {
+      "RetryIn": {
         "properties": {
           "note": {
             "type": "string",
@@ -2418,7 +2474,7 @@
         "required": [
           "note"
         ],
-        "title": "RetryShippingIn"
+        "title": "RetryIn"
       },
       "SupplierIn": {
         "properties": {

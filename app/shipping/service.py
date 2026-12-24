@@ -37,6 +37,11 @@ def max_tries() -> int:
     return int(_setting("SHIPPING_MAX_TRIES", 8))
 
 
+def notification_max_tries() -> int:
+    """About a day: the wait between tries soon reaches its 5-minute limit (less the jitter)."""
+    return int(_setting("NOTIFICATION_MAX_TRIES", 400))
+
+
 def deadline() -> timedelta:
     return timedelta(seconds=_setting("SHIPPING_DEADLINE_SECONDS", 24 * 3600))
 
@@ -218,13 +223,22 @@ def deliver_one() -> bool:
     with Session(engine) as db:
         message = db.scalar(
             select(OutboxMessage)
-            .where(OutboxMessage.sent_at.is_(None), OutboxMessage.next_run_at <= func.now())
+            .where(
+                OutboxMessage.sent_at.is_(None),
+                OutboxMessage.gave_up_at.is_(None),
+                OutboxMessage.next_run_at <= func.now(),
+            )
             .order_by(OutboxMessage.id)
             .limit(1)
             .with_for_update(skip_locked=True)
         )
         if message is None:
             return False
+        if message.tries >= notification_max_tries():
+            log.error("ALERT notification %s of order %s given up after %s tries", message.kind, message.order_id, message.tries)
+            message.gave_up_at = func.now()
+            db.commit()
+            return True  # there may be others
         message.tries += 1
         message.next_run_at = func.now() + _seconds(max(backoff_seconds(message.tries), 30))  # acts as a lease
         key, order_id, kind, message_id = f"outbox-{message.id}", message.order_id, message.kind, message.id

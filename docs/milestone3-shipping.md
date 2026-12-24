@@ -57,7 +57,8 @@ the money is taken and the stock is already set aside.
 
 `outbox` row "order shipped", unique on (order, kind), written in the same transaction as `created`.
 The shipping worker delivers it to a fake notification endpoint with the row id as idempotency key.
-Delivery is at-least-once; the receiver deduplicates.
+Delivery is at-least-once; the receiver deduplicates. After 400 failed tries, about a day, it is given up until an
+admin asks for it again.
 
 ## Acceptance criteria
 

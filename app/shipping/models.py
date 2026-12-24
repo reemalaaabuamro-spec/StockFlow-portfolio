@@ -59,3 +59,5 @@ class OutboxMessage(Base):
     tries: Mapped[int] = mapped_column(default=0)
     next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Failed too often: no longer tried until an admin asks for it again.
+    gave_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

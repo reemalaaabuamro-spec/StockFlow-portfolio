@@ -25,7 +25,7 @@ from app.orders.models import IdempotencyKey, Order, OrderItem
 from app.payments import service as payments
 from app.payments import circuit, provider
 from app.payments.models import PaymentAttempt, PaymentConflict
-from app.shipping.models import Shipment
+from app.shipping.models import OutboxMessage, Shipment
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
@@ -210,6 +210,17 @@ def timeline(db: Session, order: Order) -> dict:
     }
 
 
+def notification_state(db: Session, order: Order) -> str | None:
+    """Was the customer told that the order shipped? None: there is nothing to tell yet."""
+    row = db.execute(
+        select(OutboxMessage.sent_at, OutboxMessage.gave_up_at)
+        .where(OutboxMessage.order_id == order.id, OutboxMessage.kind == "order_shipped")
+    ).first()
+    if row is None:
+        return None
+    return "sent" if row.sent_at else "failed" if row.gave_up_at else "pending"
+
+
 def order_view(db: Session, order: Order) -> dict:
     items = db.scalars(select(OrderItem).where(OrderItem.order_id == order.id).order_by(OrderItem.product_id))
     return {
@@ -220,6 +231,7 @@ def order_view(db: Session, order: Order) -> dict:
         "created_at": order.created_at,
         **timeline(db, order),
         "tracking_number": db.scalar(select(Shipment.tracking_number).where(Shipment.order_id == order.id)),
+        "notification": notification_state(db, order),
         "items": [
             {
                 "product_id": i.product_id,
@@ -334,7 +346,7 @@ def resolve_order(
     return order_view(db, find_order(db, organization_id, order_id))
 
 
-class RetryShippingIn(BaseModel):
+class RetryIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     note: str = Field(min_length=1, max_length=2000)
@@ -343,7 +355,7 @@ class RetryShippingIn(BaseModel):
 @router.post("/{order_id}/shipping/retry")
 def retry_shipping(
     order_id: int,
-    data: RetryShippingIn,
+    data: RetryIn,
     membership: Membership = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ):
@@ -372,6 +384,42 @@ def retry_shipping(
             user_id=membership.user_id,
             action="shipment.retried",
             entity_id=shipment.id,
+            note=data.note,
+        )
+    )
+    db.commit()
+    return order_view(db, find_order(db, organization_id, order_id))
+
+
+@router.post("/{order_id}/notification/retry")
+def retry_notification(
+    order_id: int,
+    data: RetryIn,
+    membership: Membership = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    """Sends the "order shipped" notification again after the worker gave up. The same key as before, so a receiver
+    that did get it once ignores this one."""
+    organization_id = membership.organization_id
+    find_order(db, organization_id, order_id)
+    message = db.scalar(
+        select(OutboxMessage)
+        .where(
+            OutboxMessage.organization_id == organization_id,
+            OutboxMessage.order_id == order_id,
+            OutboxMessage.gave_up_at.is_not(None),
+        )
+        .with_for_update()
+    )
+    if message is None:
+        raise HTTPException(409, "No notification of this order has failed")
+    message.gave_up_at, message.tries, message.next_run_at = None, 0, func.now()
+    db.add(
+        AuditLog(
+            organization_id=organization_id,
+            user_id=membership.user_id,
+            action="notification.retried",
+            entity_id=message.id,
             note=data.note,
         )
     )

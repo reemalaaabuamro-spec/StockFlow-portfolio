@@ -222,6 +222,8 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
   order list before reordering.
 - The web page cannot list past CSV imports, because the API has no such endpoint. An import is reachable
   only by its address (`/import?job=3`).
+- A customer notification that was given up shows only in `GET /orders/{id}` and the worker's log, and is sent again
+  only through the API: the web page has no button for it ([ADR 0009](docs/adr/0009-shipping.md)).
 - No monitoring, request ids or alerts; no backup and restore practice; nothing is deployed; no HTTPS.
 - Not built: expiry of reservations, removing a member or changing
   a role, linting in CI.
