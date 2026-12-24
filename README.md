@@ -5,6 +5,9 @@ take orders, load product files, and pay and ship through simulated providers. A
 project: the point is to stay correct when requests collide, processes die and data grows, and to show
 the evidence.
 
+**[Live demo](https://stockflow-demo-zkta.onrender.com)**: sign in as `admin@noor.example.com` with `demo-pass-123`.
+It sleeps when nobody visits, so the first page can take a minute; its data starts again each time it wakes.
+
 **Stack:** Python, FastAPI, PostgreSQL, SQLAlchemy, Alembic, pytest, Locust, Docker Compose, GitHub
 Actions. A modular monolith with one database; queues are tables in it. A web page in React and
 TypeScript (Vite, TanStack Query, Tailwind CSS) uses the same API as any other client.
@@ -232,7 +235,7 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
 - The web page cannot list past CSV imports, because the API has no such endpoint. An import is reachable
   only by its address (`/import?job=3`).
 - No monitoring, request ids or alerts; backups are made by hand
-  ([how](docs/backup.md)); a free live demo can be put online ([how](docs/deploy.md)), a real installation has not been.
+  ([how](docs/backup.md)); only the [demo](docs/deploy.md) is online, not a real installation.
 - Not built: expiry of reservations, linting in CI.
 - Payments and shipping are simulated. All data is synthetic.
 
