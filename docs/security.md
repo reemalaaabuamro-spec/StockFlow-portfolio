@@ -25,6 +25,11 @@ session cookie: 14 on the server, 9 on the page) and a test failed every time.
 | Registering an address nobody confirmed, to stop its owner from being invited | an unconfirmed account does not block an invitation, and accepting one replaces it | `test_invitations.py::test_an_account_nobody_confirmed_does_not_block_an_invitation` |
 | The time of a failed sign-in tells which addresses exist | an unknown address costs one password check too | `test_email_confirmation.py::test_an_unknown_address_costs_one_password_check_too` |
 | The mail server's password is sent to someone in between | STARTTLS checks the server's certificate | `::test_starttls_checks_the_servers_certificate` |
+| A password is guessed by trying | tries are limited per address and client, per client and per address, counted before the password check | `test_login_limits.py` |
+| A forgotten-password link is used twice, late, or by someone who got a list of codes from the database | one conditional `UPDATE`, one hour, only the hash is stored | `test_password_reset.py` |
+| A stolen password or session goes on working after the password was changed | the change ends every session of the account | `test_password_reset.py::test_the_link_changes_the_password_once_and_ends_every_session` |
+| A company loses its last admin, also when two admins act at once | all admins are locked before the check | `test_members.py::test_admins_removing_each_other_at_once_leave_one` |
+| Someone removed goes on working | the membership is read on every request | `test_members.py::test_someone_removed_loses_access_at_once_and_their_orders_stay` |
 | Emailing a victim again and again | one confirmation email a minute per account, decided in the database | `test_email_confirmation.py::test_resend_sends_a_new_code_at_most_once_a_minute` |
 | A company name that adds lines to an invitation email | whitespace and newlines in the name are collapsed into one line | `test_email_confirmation.py::test_a_company_name_cannot_add_lines_to_an_invitation_email` |
 | A product is linked to another company's supplier | the API answers 422 (the same as for an id that does not exist); the composite foreign key `(organization_id, supplier_id)` refuses it even if a query forgets the check | `test_suppliers.py::test_a_product_cannot_take_another_companys_supplier`, `::test_the_database_itself_refuses_a_foreign_supplier` |
@@ -58,11 +63,11 @@ session cookie: 14 on the server, 9 on the page) and a test failed every time.
 
 ## Not covered
 
-- **Known limit:** email. It is sent once, after the answer, with no queue or retry. The only limit is one confirmation email a minute per account, so registering or inviting many addresses is not limited. A company name typed by a registrant appears in invitation emails (one line, plain text). An account that never confirms stays until the same address registers again. Mailpit has no login and is for development only.
-- **Known limit:** no limit on login attempts, so passwords can be guessed at full speed. No rate limit anywhere.
-- **Known limit:** registration answers 409 for a known email, so it reveals which emails exist. With no rate limit, a script can test a long list of addresses.
+- **Known limit:** email. It is sent once, after the answer, with no queue or retry. The only limit is one confirmation email a minute per account, besides the limits per client and per company ([ADR 0021](adr/0021-attempt-limits.md)). A company name typed by a registrant appears in invitation emails (one line, plain text). An account that never confirms stays until the same address registers again. Mailpit has no login and is for development only.
+- **Known limit:** only signing in, sending emails and inviting are limited ([ADR 0021](adr/0021-attempt-limits.md)). A client is an IP address: many clients together can use up the tries of one address and keep its owner out for 15 minutes.
+- **Known limit:** registration answers 409 for a known email, so it reveals which emails exist. A client can register 20 times an hour, so testing a long list is slow, not impossible.
 - **Known limit:** one email belongs to one company. Registering an email that another company already uses is refused, and login enters the first company only.
-- A token or session cookie stays valid for its hour. `POST /auth/logout` removes the cookie from this browser but does not revoke it: a copy works until it expires. No "log out everywhere" (it needs sessions in the database, ADR 0019). Removing the membership does stop it at once.
+- A token or session cookie stays valid for its hour. `POST /auth/logout` removes the cookie from this browser but does not revoke it: a copy works until it expires. Changing a forgotten password ends every session of the account, and removing the membership stops it at once; there is no "log out everywhere" button.
 - `HttpOnly` keeps a script from reading the session, not from using it while the page is open. `Secure` is set only when the page is on HTTPS, which nothing is yet.
 - PostgreSQL's own error text can quote a row's values (`DETAIL`); only known shapes get masked.
 - Isolation lives in the application's queries. The database does not enforce it: no row level security, by decision ([ADR 0012](adr/0012-tenant-isolation-in-the-application.md)).

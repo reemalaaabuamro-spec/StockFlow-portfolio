@@ -46,10 +46,11 @@ SESSION_COOKIE = "stockflow_session"
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
-def create_token(user_id: int, organization_id: int) -> str:
+def create_token(user_id: int, organization_id: int, version: int = 0) -> str:
     payload = {
         "sub": str(user_id),
         "org": organization_id,
+        "ver": version,  # Membership.token_version
         "exp": datetime.now(timezone.utc) + TOKEN_LIFETIME,
     }
     return jwt.encode(payload, SECRET_KEY, algorithm="HS256")
@@ -89,7 +90,8 @@ def _authenticate(request: Request, credentials: HTTPAuthorizationCredentials | 
         raise unauthorized
     # Read the role from the database, so a removed member loses access at once.
     membership = db.get(Membership, (payload["org"], int(payload["sub"])))
-    if membership is None:
+    # A token from before versions existed has none; it counts as 0, the version every membership started with.
+    if membership is None or payload.get("ver", 0) != membership.token_version:
         raise unauthorized
     if cookie is not None and expect_user:
         # One cookie serves every tab. A tab still showing an account another tab has since replaced must not act

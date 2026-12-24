@@ -42,6 +42,7 @@ export function LoginPage() {
         <Field id="email" label="Email" icon={Mail} type="email" autoComplete="username" placeholder="you@company.com"
           value={email} onChange={setEmail} />
         <PasswordField autoComplete="current-password" placeholder="Your password" value={password} onChange={setPassword} />
+        <Link to="/forgot" className="self-end text-sm font-semibold text-primary hover:underline">Forgot your password?</Link>
         <SubmitButton busy={busy} label="Sign in" busyLabel="Signing in…" />
       </form>
       <p className="mt-6 text-center text-muted-foreground">

@@ -2,6 +2,8 @@ from fastapi import FastAPI
 
 from app.auth.confirmation import router as confirmation_router
 from app.auth.invitations import router as invitations_router
+from app.auth.members import router as members_router
+from app.auth.reset import router as reset_router
 from app.auth.routes import me_router
 from app.catalog.suppliers import router as suppliers_router
 from app.auth.routes import router as auth_router
@@ -21,7 +23,9 @@ app.include_router(health_router)
 app.include_router(auth_router)
 app.include_router(me_router)
 app.include_router(confirmation_router)
+app.include_router(reset_router)
 app.include_router(invitations_router)
+app.include_router(members_router)
 app.include_router(suppliers_router)
 app.include_router(catalog_router)
 app.include_router(inventory_router)

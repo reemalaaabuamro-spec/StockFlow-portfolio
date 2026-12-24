@@ -39,6 +39,9 @@ POLICY = {
         "email": "new@noor.example.com", "role": "employee", "organization_id": w["org"]}}, 422),
     ("GET", "/invitations"): (ADMINS, lambda w: {}, "empty"),
     ("DELETE", "/invitations/{invitation_id}"): (ADMINS, lambda w: {}, 404),
+    ("GET", "/members"): (ADMINS, lambda w: {}, 200),  # B sees B's own, see test_members
+    ("PUT", "/members/{user_id}"): (ADMINS, lambda w: {"json": {"role": "manager"}}, 404),
+    ("DELETE", "/members/{user_id}"): (ADMINS, lambda w: {}, 404),
     ("POST", "/suppliers"): (STAFF, lambda w: {"json": {"name": "New supplier", "organization_id": w["org"]}}, 422),
     ("GET", "/suppliers"): (EVERYONE, lambda w: {}, "empty"),
     ("GET", "/suppliers/{supplier_id}"): (EVERYONE, lambda w: {}, 404),
@@ -73,7 +76,7 @@ POLICY = {
 # No login: registration, confirming an address, login and accepting an invitation are public, the webhook is checked by its signature.
 # /ready answers "ready" or "not ready" and nothing else.
 # /auth/logout only removes the caller's own cookie: nothing of anyone to reach (test_session_cookie.py).
-PUBLIC = {("POST", "/auth/logout"), ("POST", "/invitations/accept"), ("POST", "/auth/confirm"), ("POST", "/auth/resend-confirmation"), ("POST", "/auth/register"), ("POST", "/auth/login"), ("POST", "/webhooks/payments"), ("GET", "/ready")}
+PUBLIC = {("POST", "/auth/logout"), ("POST", "/invitations/accept"), ("POST", "/auth/confirm"), ("POST", "/auth/resend-confirmation"), ("POST", "/auth/register"), ("POST", "/auth/forgot-password"), ("POST", "/auth/reset-password"), ("POST", "/auth/login"), ("POST", "/webhooks/payments"), ("GET", "/ready")}
 
 
 def endpoints() -> set[tuple[str, str]]:
@@ -127,6 +130,7 @@ def world(client, register, tmp_path, monkeypatch):
         db.commit()
         ids |= {"org": org, "order": order.json()["id"], "job": job.json()["id"], "conflict": conflict.id,
                 "invitation": invitation.id}
+        ids["member"] = db.scalar(text("SELECT id FROM users WHERE email = 'employee2@noor.example.com'"))
     ids["tokens"] = tokens
     ids["other"] = register("Quds", "admin@quds.example.com")
     return ids
@@ -138,7 +142,7 @@ def send(client, endpoint, world, headers, own_body=False):
     _, request, _ = POLICY[endpoint]
     url = path.format(product_id=world["product"], warehouse_id=world["warehouse"], order_id=world["order"],
                       job_id=world["job"], conflict_id=world["conflict"],
-                      invitation_id=world["invitation"], supplier_id=world["supplier"])
+                      invitation_id=world["invitation"], supplier_id=world["supplier"], user_id=world["member"])
     built = request(world)
     if own_body and "json" in built:
         built["json"] = {k: v for k, v in built["json"].items() if k != "organization_id"}

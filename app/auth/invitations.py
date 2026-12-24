@@ -10,11 +10,12 @@ from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import mail
+from app.auth import limits
 from app.auth.models import Invitation, Membership, Organization, User
 from app.auth.routes import CookieOut, TokenOut, forget_unconfirmed, hand_out
 from app.auth.security import PersonName, code_hash, create_token, hash_password, require_role, session_kind
@@ -79,10 +80,13 @@ def invite(
     db: Session = Depends(get_db),
 ):
     email = data.email.lower()
-    # An account nobody confirmed does not count: anyone can make one for an address that is not theirs.
-    if db.scalar(select(User.id).where(User.email == email, User.confirmed_at.is_not(None))) is not None:
+    # An account nobody confirmed does not count: anyone can make one for an address that is not theirs. Nor does
+    # someone removed from their company: they may join one again.
+    member = exists().where(Membership.user_id == User.id)
+    if db.scalar(select(User.id).where(User.email == email, User.confirmed_at.is_not(None), member)) is not None:
         raise HTTPException(409, "Email already registered")  # one email, one company
     organization_id = membership.organization_id
+    limits.count_invitation(db, organization_id)
     # A new invitation replaces the open ones for this address: an old link stops working.
     db.execute(
         update(Invitation)
@@ -159,19 +163,27 @@ def accept(data: AcceptIn, request: Request, response: Response, db: Session = D
         # One answer for unknown, used, expired, revoked and another address.
         raise HTTPException(404, "This invitation is not valid for this email address")
     existing = db.scalar(select(User).where(User.email == email).with_for_update())
-    if existing is not None:
-        if existing.confirmed_at is not None:
+    version = 0
+    if existing is not None and existing.confirmed_at is None:
+        forget_unconfirmed(db, existing)  # as registering again does: nobody has used it
+        existing = None
+    elif existing is not None:
+        # Read after the lock, so two invitations accepted at once cannot both find no company.
+        if db.scalar(select(Membership.user_id).where(Membership.user_id == existing.id).limit(1)) is not None:
             db.rollback()  # also gives the invitation back
             raise HTTPException(409, "Email already registered")
-        forget_unconfirmed(db, existing)  # as registering again does: nobody has used it
+        # Removed from a company earlier. Their old tokens may not have expired: they must not work again.
+        version = secrets.randbelow(2**30) + 1
     # The code came to this address, so the address is confirmed.
-    user = User(email=email, name=data.name, password_hash=password_hash, confirmed_at=func.now())
+    user = existing or User(email=email, confirmed_at=func.now())
+    user.name, user.password_hash = data.name, password_hash
+    user.reset_code_hash = user.reset_expires_at = None
     try:
         db.add(user)
         db.flush()
-        db.add(Membership(organization_id=taken.organization_id, user_id=user.id, role=taken.role))
+        db.add(Membership(organization_id=taken.organization_id, user_id=user.id, role=taken.role, token_version=version))
         db.commit()  # the invitation is used only if the account exists
     except IntegrityError:
         db.rollback()  # also gives the invitation back
         raise HTTPException(409, "Email already registered")
-    return hand_out(kind, response, create_token(user.id, taken.organization_id))
+    return hand_out(kind, response, create_token(user.id, taken.organization_id, version))

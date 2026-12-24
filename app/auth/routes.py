@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import mail
+from app.auth import limits
 from app.auth.confirmation import (
     RESEND_AFTER, VALID_FOR, confirmation_message, new_code, require_mail,
 )
@@ -57,9 +58,10 @@ def hand_out(kind: str, response: Response, token: str) -> TokenOut | CookieOut:
 
 
 @router.post("/register", status_code=202)
-def register(data: RegisterIn, background: BackgroundTasks, db: Session = Depends(get_db)):
+def register(data: RegisterIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
     """Creates the company and its admin, who cannot sign in until the address is confirmed."""
     require_mail()
+    limits.count_mail(db, "register", request)
     email = data.email.lower()
     password_hash = hash_password(data.password)  # slow on purpose: before any row is locked
     code = new_code()
@@ -106,11 +108,15 @@ def forget_unconfirmed(db: Session, user: User) -> None:
 @router.post("/login", response_model=TokenOut | CookieOut)
 def login(data: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
     kind = session_kind(request)
-    user = db.scalar(select(User).where(User.email == data.email.lower()))
+    email = data.email.lower()
+    limits.count_login(db, email, request)  # before the password check: guesses sent together are all counted
+    user = db.scalar(select(User).where(User.email == email))
     # Always one password check, also for an unknown email: a faster answer would say it is unknown.
     right = check_password(data.password, user.password_hash if user else NO_ACCOUNT_HASH)
     if user is None or not right:
         raise HTTPException(401, "Wrong email or password")
+    limits.forget_logins(db, email, request)
+    db.commit()
     if user.confirmed_at is None:
         # Said only to someone who knows the password, so it tells a stranger nothing about the address.
         raise HTTPException(403, "Email not confirmed")
@@ -122,7 +128,7 @@ def login(data: LoginIn, request: Request, response: Response, db: Session = Dep
     )
     if membership is None:
         raise HTTPException(401, "Wrong email or password")
-    return hand_out(kind, response, create_token(user.id, membership.organization_id))
+    return hand_out(kind, response, create_token(user.id, membership.organization_id, membership.token_version))
 
 
 @router.post("/logout", status_code=204)

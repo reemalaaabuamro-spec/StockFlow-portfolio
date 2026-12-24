@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorMessage } from "./ErrorMessage";
+import { NotificationState, type Notification } from "./NotificationState";
 import { OrderStepper, type Timeline } from "./OrderStepper";
 import { useApiQuery } from "./session";
 
@@ -14,6 +15,7 @@ interface Order extends Timeline {
   id: number;
   total_amount: string;
   tracking_number: string | null;
+  notification: Notification;
   items: { product_id: number; sku: string; name: string; quantity: number; unit_price: string }[];
 }
 
@@ -58,6 +60,9 @@ export function OrderPage() {
           <Card>
             <CardContent>
               <OrderStepper order={data} />
+              <div className="mt-4">
+                <NotificationState order={data.id} state={data.notification ?? null} onRetried={() => void order.refetch()} />
+              </div>
             </CardContent>
           </Card>
           <Card className="gap-0 overflow-hidden py-0">

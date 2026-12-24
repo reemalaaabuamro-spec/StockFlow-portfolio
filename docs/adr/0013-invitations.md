@@ -28,6 +28,6 @@ the request. The link carries the code after `#`, so it is not sent to the web s
   whoever has the link and knows the address can use it.
 - One email belongs to one company, so a registered and confirmed address cannot be invited (409). This also tells an admin
   that the address has an account.
-- Members cannot yet be removed and roles cannot be changed.
+- Changing a role and removing a member: [ADR 0023](0023-members.md).
 - `test_ten_accepts_at_once_make_one_account` holds the invitation's row until all ten requests wait on it,
   so a check-then-act version fails every time.

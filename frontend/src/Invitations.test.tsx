@@ -41,6 +41,7 @@ beforeEach(() => {
       return new Response(null, { status: 204 });
     }
     if (pathname === "/invitations") return json(open);
+    if (pathname === "/members") return json([]);
     if (pathname === "/dashboard") return json({ needs_attention: { payment_review: 0, shipping_review: 0, payment_conflict: 0, open_conflicts: 0 }, low_stock: { below: 10, count: 0 }, get_started: null });
     return json({ items: [], next_cursor: null });
   });
