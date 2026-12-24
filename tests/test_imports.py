@@ -331,6 +331,24 @@ def test_restarts_do_not_fail_a_job_that_moves_forward(client, register, monkeyp
     assert (job.status, job.rows_done, job.created_count) == ("completed", 18, 18)
 
 
+def test_the_worker_outlives_a_database_that_does_not_answer(monkeypatch):
+    class Stop(BaseException):
+        pass
+
+    calls = []
+
+    def claim(worker_id):
+        calls.append(worker_id)
+        if len(calls) == 3:
+            raise Stop  # only to leave the endless loop
+        raise RuntimeError("connection refused")
+
+    monkeypatch.setattr(service, "claim_next", claim)
+    with pytest.raises(Stop):
+        service.run_forever(poll_seconds=0)
+    assert len(calls) == 3
+
+
 def test_products_are_locked_in_sku_order_whatever_the_file_order(client, register):
     """Two imports that lock shared products in different orders deadlock. The test holds the first SKU: an import
     whose file lists it last must wait there, holding none of the others."""

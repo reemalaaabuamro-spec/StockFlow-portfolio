@@ -1,5 +1,5 @@
-import { Plus, RotateCw, Send, Trash2 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { Plus, RotateCw, Search, Send, Trash2 } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { NativeSelect } from "@/components/NativeSelect";
@@ -39,6 +39,8 @@ interface Line {
 }
 
 const EMPTY_LINE: Line = { product: "", quantity: "1" };
+const MOST = 100; // products in the lists; the search reaches the others
+const TYPING_PAUSE = 300; // ms: one request when the typing stops, not one per letter
 
 export function NewOrderPage() {
   const navigate = useNavigate();
@@ -48,17 +50,40 @@ export function NewOrderPage() {
   const [chosenWarehouse, setWarehouse] = useState<number | null>(null);
   const [token, setToken] = useState("tok_ok");
   const [lines, setLines] = useState<Line[]>([EMPTY_LINE]);
+  const [typed, setTyped] = useState("");
+  const [q, setQ] = useState("");
+  // Products already chosen stay in their list when the search no longer finds them.
+  const [chosen, setChosen] = useState<Record<string, StockRow>>({});
+  useEffect(() => {
+    const timer = setTimeout(() => setQ(typed.trim()), TYPING_PAUSE);
+    return () => clearTimeout(timer);
+  }, [typed]);
 
   // While an order is pending the form shows what was sent, not what was typed.
   const warehouses = useApiQuery<Warehouse[]>(["warehouses"], "/warehouses");
   const warehouse = pending?.body.warehouse_id ?? chosenWarehouse ?? warehouses.data?.[0]?.id ?? null;
-  const stock = useApiQuery<StockRow[]>(["order-products", warehouse], `/warehouses/${warehouse}/stock?limit=100`, {
-    enabled: warehouse !== null,
-  });
+  const stock = useApiQuery<StockRow[]>(
+    ["order-products", warehouse, q],
+    `/warehouses/${warehouse}/stock?limit=${MOST}${q ? `&q=${encodeURIComponent(q)}` : ""}`,
+    { enabled: warehouse !== null },
+  );
   const shown: Line[] = pending
     ? pending.body.items.map((i) => ({ product: String(i.product_id), quantity: String(i.quantity) }))
     : lines;
   const change = (index: number, part: Partial<Line>) => setLines(lines.map((l, i) => (i === index ? { ...l, ...part } : l)));
+
+  function choose(index: number, product: string) {
+    const row = stock.data?.find((p) => String(p.product_id) === product);
+    if (row) setChosen({ ...chosen, [product]: row });
+    change(index, { product });
+  }
+
+  /** What one line can choose from: what the search found, and always what it holds now. */
+  function options(line: Line): StockRow[] {
+    const found = stock.data ?? [];
+    const held = chosen[line.product];
+    return held && !found.some((p) => p.product_id === held.product_id) ? [held, ...found] : found;
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -99,6 +124,7 @@ export function NewOrderPage() {
                   onChange={(e) => {
                     setWarehouse(Number(e.target.value));
                     setLines([EMPTY_LINE]);
+                    setChosen({}); // the quantities were the other warehouse's
                   }}
                 >
                   {warehouses.data?.map((w) => (
@@ -109,13 +135,27 @@ export function NewOrderPage() {
 
               <div className="flex flex-col gap-2">
                 <p className="font-semibold">Products</p>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input type="search" aria-label="Find a product" placeholder="Find by name or SKU" maxLength={100} className="h-10 pl-9"
+                    value={typed} onChange={(e) => setTyped(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); /* searching must not send the order */ }} />
+                </div>
+                {stock.data?.length === MOST && (
+                  <p className="text-sm text-muted-foreground">The lists show the first {MOST} products. Search to find the others.</p>
+                )}
+                {q !== "" && stock.data?.length === 0 && <p className="text-sm text-muted-foreground">No product matches “{q}”.</p>}
                 {shown.map((line, index) => (
                   <div key={index} className="flex items-center gap-2">
                     <div className="flex flex-1 flex-col">
                       <NativeSelect required aria-label={`Product ${index + 1}`} value={line.product}
-                        onChange={(e) => change(index, { product: e.target.value })}>
+                        onChange={(e) => choose(index, e.target.value)}>
                         <option value="">Choose a product</option>
-                        {stock.data?.map((p) => (
+                        {/* An order sent before leaving this screen: its product may not be in the list. */}
+                        {line.product !== "" && !options(line).some((p) => String(p.product_id) === line.product) && (
+                          <option value={line.product}>Product #{line.product}</option>
+                        )}
+                        {options(line).map((p) => (
                           <option key={p.product_id} value={p.product_id}
                             disabled={shown.some((l, i) => i !== index && l.product === String(p.product_id))}>
                             {p.name} ({p.sku}) · {p.price} · {p.quantity} in stock

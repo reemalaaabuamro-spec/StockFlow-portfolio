@@ -297,3 +297,39 @@ def test_the_demo_accounts_are_confirmed_from_the_start(client):
 
     assert sql("SELECT count(*) FILTER (WHERE confirmed_at IS NOT NULL), count(*) FROM users") == [(3, 3)]
     assert login(client, "admin@noor.example.com", demo_seed.PASSWORD).status_code == 200
+
+
+def test_an_unknown_address_costs_one_password_check_too(client, monkeypatch):
+    """A faster answer for an unknown address would tell a stranger which addresses exist."""
+    from app.auth import routes
+
+    sign_up(client)
+    checks = []
+    real = routes.check_password
+    monkeypatch.setattr(routes, "check_password", lambda *args: checks.append(args) or real(*args))
+
+    assert login(client, password="wrong-pass-1").status_code == 401 and len(checks) == 1
+    assert login(client, email="nobody@acme.example.com").status_code == 401 and len(checks) == 2
+
+
+def test_starttls_checks_the_servers_certificate(monkeypatch):
+    import smtplib
+    import ssl
+
+    used = {}
+
+    class Server:
+        def __init__(self, *args, **kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def starttls(self, context=None): used["context"] = context
+        def send_message(self, message): pass
+
+    monkeypatch.setattr(smtplib, "SMTP", Server)
+    monkeypatch.delenv("MAIL_BACKEND")
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_STARTTLS", "true")
+    monkeypatch.delenv("SMTP_USER", raising=False)
+    mail.send(mail.Message(to=EMAIL, subject="s", body="b"))
+
+    assert used["context"].verify_mode == ssl.CERT_REQUIRED and used["context"].check_hostname

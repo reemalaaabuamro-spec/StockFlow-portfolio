@@ -1,5 +1,6 @@
 import hashlib
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
@@ -32,6 +33,10 @@ def hash_password(password: str) -> str:
 
 def check_password(password: str, password_hash: str) -> bool:
     return bcrypt.checkpw(password.encode(), password_hash.encode())
+
+
+# Compared when the email is unknown, so that answer takes as long as a wrong password and does not tell the two apart.
+NO_ACCOUNT_HASH = hash_password(secrets.token_urlsafe(32))
 
 
 TOKEN_LIFETIME = timedelta(hours=1)

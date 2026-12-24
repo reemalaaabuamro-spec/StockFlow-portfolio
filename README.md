@@ -1,13 +1,13 @@
 # StockFlow
 
-A backend that lets several companies, each seeing only its own data, run their catalog and warehouses,
+A web application that lets several companies, each seeing only its own data, run their catalog and warehouses,
 take orders, load product files, and pay and ship through simulated providers. A learning and portfolio
 project: the point is to stay correct when requests collide, processes die and data grows, and to show
 the evidence.
 
 **Stack:** Python, FastAPI, PostgreSQL, SQLAlchemy, Alembic, pytest, Locust, Docker Compose, GitHub
-Actions. A modular monolith with one database; queues are tables in it. No frontend: use the
-interactive API page.
+Actions. A modular monolith with one database; queues are tables in it. A web page in React and
+TypeScript (Vite, TanStack Query, Tailwind CSS) uses the same API as any other client.
 
 ## What it guarantees, and where to see it
 
@@ -198,7 +198,8 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
 - An account that never confirms stays in the database until the same address registers again.
 - **Product search has no index.** It looks inside the name and the SKU with `ILIKE`. On the largest benchmark
   company (20,000 products) the worst case, a word that matches nothing, took about 20 ms in the database; most
-  companies are far smaller ([ADR 0015](docs/adr/0015-product-search.md)). The stock page has no search.
+  companies are far smaller ([ADR 0015](docs/adr/0015-product-search.md)). The new order form
+  searches the same way; the stock page has no search.
 - **The stock history asks for one product or one warehouse, never both, and never the whole company.** A
   warehouse with a very long history is the weakest case. That query tells PostgreSQL to plan it for its values
   (`SET LOCAL plan_cache_mode`), because a generic plan made it 25-30x slower; turning prepared statements off for

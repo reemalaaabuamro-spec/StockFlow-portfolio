@@ -321,6 +321,15 @@ def resolve_order(
     if attempt is None:  # another admin was faster
         raise HTTPException(409, "Order is not waiting for review")
     payments.finish(db, attempt, "succeeded" if data.outcome == "paid" else "voided")
+    db.add(
+        AuditLog(
+            organization_id=organization_id,
+            user_id=membership.user_id,
+            action="payment.resolved",
+            entity_id=attempt.id,
+            note=f"order {order_id} resolved as {data.outcome}; the provider said {answer}",
+        )
+    )
     db.commit()
     return order_view(db, find_order(db, organization_id, order_id))
 

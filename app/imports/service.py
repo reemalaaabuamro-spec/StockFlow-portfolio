@@ -334,15 +334,18 @@ def run_forever(poll_seconds: float = 1.0):
     worker_id = new_worker_id()
     log.info("worker %s started", worker_id)
     while True:
-        job_id = claim_next(worker_id)
-        if job_id is None:
-            time.sleep(poll_seconds)
-            continue
+        job_id = None
         try:
-            process_job(job_id, worker_id)
+            job_id = claim_next(worker_id)
+            if job_id is None:
+                time.sleep(poll_seconds)
+            else:
+                process_job(job_id, worker_id)
         except Exception:
             # Leave the job as it is: after the lease expires it is retried, up to MAX_ATTEMPTS.
+            # Without a job the database did not answer: wait for it, as the other workers do.
             log.exception("job %s crashed", job_id)
+            time.sleep(poll_seconds)
 
 
 def run_pending(worker_id: str | None = None, after_batch=None) -> int:

@@ -16,14 +16,16 @@ let answers: Answer[]; // one per POST /orders, then "ok"
 let posts: { key: string; body: string; company: string }[];
 let release: (() => void) | null;
 let hold: boolean;
+let many: boolean; // more products than the lists show
 
 beforeEach(() => {
   answers = [];
   posts = [];
   hold = false;
+  many = false;
   release = null;
   stubApi(async (url: string, init: RequestInit, account) => {
-    const { pathname } = new URL(url);
+    const { pathname, searchParams } = new URL(url);
     if (pathname === "/auth/login") return json({ access_token: JSON.parse(init.body as string).email.split("@")[1].split(".")[0] });
     const headers = init.headers as Record<string, string>;
     const company = account!.split("@")[1].split(".")[0]; // whose the cookie is
@@ -32,6 +34,12 @@ beforeEach(() => {
     }
     if (pathname === "/dashboard") return json(QUIET_DASHBOARD);
     if (pathname === "/warehouses") return json([{ id: 1, name: "Main" }]);
+    if (pathname.endsWith("/stock") && searchParams.get("q") === "rare") {
+      return json([{ product_id: 900, name: "Rare part", sku: "Z-900", price: "7.00", quantity: 3 }]);
+    }
+    if (pathname.endsWith("/stock") && many) {
+      return json(Array.from({ length: 100 }, (_, i) => ({ product_id: i + 1, name: i === 4 ? "Laptop" : `Item ${i}`, sku: `S-${i}`, price: "1.00", quantity: 9 })));
+    }
     if (pathname.endsWith("/stock")) return json([{ product_id: 5, name: "Laptop", sku: "A-100", price: "500.00", quantity: 9 }]);
     if (pathname === "/orders" && init.method === "POST") {
       posts.push({ key: headers["Idempotency-Key"], body: init.body as string, company });
@@ -88,6 +96,25 @@ test("after a lost answer the form is locked and every retry repeats the same ke
   expect(posts).toHaveLength(3);
   expect(new Set(posts.map((p) => p.key)).size).toBe(1);
   expect(new Set(posts.map((p) => p.body)).size).toBe(1);
+});
+
+test("a product beyond the first hundred is found by searching, and the lines already chosen stay", async () => {
+  many = true;
+  const user = await openForm();
+  expect(screen.getByText(/first 100 products/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: /Add product/ }));
+
+  await user.type(screen.getByLabelText("Find a product"), "rare{Enter}");
+  await screen.findAllByRole("option", { name: /Rare part/ });
+  expect(posts).toEqual([]); // Enter searches, it does not send the order
+  expect((screen.getByLabelText("Product 1") as HTMLSelectElement).selectedOptions[0].textContent).toMatch(/Laptop/);
+  await user.selectOptions(screen.getByLabelText("Product 2"), "900");
+  await user.clear(screen.getByLabelText("Find a product"));
+  await screen.findAllByRole("option", { name: /Item 7/ });
+  await user.click(create());
+
+  await created();
+  expect(JSON.parse(posts[0].body).items).toEqual([{ product_id: 5, quantity: 1 }, { product_id: 900, quantity: 1 }]);
 });
 
 test("two clicks at once send one request", async () => {
