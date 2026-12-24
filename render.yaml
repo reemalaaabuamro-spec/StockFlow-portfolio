@@ -1,0 +1,11 @@
+# The live demo on Render's free plan: docs/deploy.md
+services:
+  - type: web
+    name: stockflow-demo
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./deploy/demo/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/ready
+    autoDeployTrigger: checksPass
