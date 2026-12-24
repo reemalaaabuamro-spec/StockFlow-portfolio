@@ -28,6 +28,13 @@ Date: 2026-12-21. Status: accepted.
 - The tests use `MAIL_BACKEND=memory` and read the code from the captured message, so a code is never stored
   in clear text, in the database or elsewhere.
 
+- **Confirming also needs the password chosen when registering** (added 2026-12-24). A stranger can register an
+  address after its owner did, and the link still goes to the owner. With the code alone, the owner's click switched
+  on an account with the stranger's password. A wrong password is 401 and leaves the code usable. A mail scanner that
+  runs JavaScript can no longer use the code up either.
+- An unconfirmed account does not block an invitation to the same address, and accepting one replaces it
+  (added 2026-12-24).
+
 ## Alternatives
 
 - **An outbox table and a worker:** no email lost by a crash, retries. It needs a new table and process, and
@@ -40,4 +47,4 @@ Date: 2026-12-21. Status: accepted.
 
 Listed in the README and in [security.md](../security.md): at most once delivery, no bounce handling, only
 Mailpit tried, no limit except one confirmation email a minute per account, unconfirmed accounts kept until
-replaced, a JavaScript-running scanner can use a code up.
+replaced.

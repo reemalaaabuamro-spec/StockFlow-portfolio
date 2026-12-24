@@ -82,7 +82,7 @@ two companies, to show that each sees only its own data.
 
 You can also create your own company from the login page. A new account must confirm its email address
 before it can sign in, and the application sends its emails to **Mailpit**, a small mail server that only
-catches them: open **http://127.0.0.1:8025**, open the message and click the link. The demo accounts are
+catches them: open **http://127.0.0.1:8025**, open the message, click the link and enter your password. The demo accounts are
 confirmed already. Invitations (the **Team** page) are emailed the same way, and their link is also shown once,
 to copy. Mailpit is for development: nothing leaves this computer, and it has no login. For real mail put
 `STOCKFLOW_SMTP_HOST`, `STOCKFLOW_SMTP_PORT`, `STOCKFLOW_SMTP_STARTTLS`, `STOCKFLOW_SMTP_USER`,
@@ -196,8 +196,6 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
   inviting many, is not limited at all, so the application could be used to send our emails to strangers.
   An invitation shows the company name its registrant typed (on one line, plain text).
 - An account that never confirms stays in the database until the same address registers again.
-- The confirmation page confirms as soon as it opens. A mail scanner that runs JavaScript on links could use
-  the code up; "Resend email" fixes it.
 - **Product search has no index.** It looks inside the name and the SKU with `ILIKE`. On the largest benchmark
   company (20,000 products) the worst case, a word that matches nothing, took about 20 ms in the database; most
   companies are far smaller ([ADR 0015](docs/adr/0015-product-search.md)). The stock page has no search.

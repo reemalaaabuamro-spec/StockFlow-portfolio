@@ -131,6 +131,26 @@ def test_an_address_that_has_an_account_is_refused(client, register):
     assert [i["id"] for i in client.get("/invitations", headers=admin).json()] == [invitation["id"]]
 
 
+def test_an_account_nobody_confirmed_does_not_block_an_invitation(client, register):
+    admin = register("Noor", "admin@noor.example.com")
+
+    def squat(email):
+        body = {"organization_name": "Evil", "name": "X", "email": email, "password": "stranger-pass-1"}
+        assert client.post("/auth/register", json=body).status_code == 202
+
+    squat("sami@noor.example.com")  # before the invitation
+    invitation = invite(client, admin)
+    assert accept(client, "x" * 43).status_code == 404 and people() == (2, 2)  # only the code replaces the account
+    assert accept(client, invitation["code"]).status_code == 201
+
+    second = invite(client, admin, "lina@noor.example.com")
+    squat("lina@noor.example.com")  # after it
+    joined = accept(client, second["code"], "lina@noor.example.com")
+    assert joined.status_code == 201
+    assert client.get("/me", headers=bearer(joined)).json()["organization"]["name"] == "Noor"
+    assert people() == (3, 3)
+
+
 def test_a_new_invitation_replaces_the_old_one(client, register):
     admin = register("Noor", "admin@noor.example.com")
     old = invite(client, admin, role="admin")

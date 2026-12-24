@@ -88,6 +88,18 @@ def _decide(db: Session, attempt: PaymentAttempt, event: Event) -> str:
 
 
 def _conflict(db: Session, attempt: PaymentAttempt, event: Event, reason: str, mark_order: bool) -> str:
+    if mark_order:
+        # The provider may repeat its answer under a new event id. The table keeps one conflict per reason, so once
+        # it was decided, holding the order again would leave nothing open to close. Read under the attempt lock,
+        # which the closing takes too.
+        decided = db.scalar(
+            select(PaymentConflict.decision).where(
+                PaymentConflict.attempt_id == attempt.id, PaymentConflict.reason == reason
+            )
+        )
+        if decided is not None:
+            log.warning("repeated %s for order %s, already decided (%s)", reason, attempt.order_id, decided)
+            return "already decided"
     log.error("PAYMENT CONFLICT %s: order %s, reference %s", reason, attempt.order_id, attempt.reference)
     if mark_order:
         db.get(Order, attempt.order_id, with_for_update=True).status = "payment_conflict"

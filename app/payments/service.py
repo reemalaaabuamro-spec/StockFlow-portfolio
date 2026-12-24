@@ -49,7 +49,7 @@ def deadline() -> timedelta:
 def backoff_seconds(tries: int) -> float:
     """5 s, 10 s, 20 s ... capped at 5 min, then a random 50-100 % of it (jitter), so attempts that
     failed together do not all come back at the same instant."""
-    full = min(_setting("PAYMENT_RETRY_BASE_SECONDS", 5) * 2 ** (tries - 1), 300)
+    full = min(_setting("PAYMENT_RETRY_BASE_SECONDS", 5) * 2 ** min(tries - 1, 30), 300)  # a huge power does not fit a float
     return full * random.uniform(0.5, 1.0)
 
 

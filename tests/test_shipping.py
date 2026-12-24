@@ -321,6 +321,21 @@ def test_a_failed_notification_is_retried_and_arrives_once(fake, shop):
     assert list(ledger(fake)["notifications"].values()) == [order_id]
 
 
+def test_a_message_that_failed_a_thousand_times_does_not_stop_the_others(fake, shop):
+    first = paid_order(shop)
+    service.process_one()
+    second = paid_order(shop)
+    service.process_one()
+    with Session(engine) as db:
+        db.execute(update(OutboxMessage).where(OutboxMessage.order_id == first).values(tries=5000))
+        db.commit()
+
+    service.run_pending()
+
+    assert sorted(ledger(fake)["notifications"].values()) == sorted([first, second])
+    assert payments.backoff_seconds(5000) <= 300
+
+
 def test_demo_with_real_processes_and_real_kills(client):
     """scripts/demo_milestone3.py is acceptance criterion 9; it asserts its own totals."""
     result = subprocess.run(

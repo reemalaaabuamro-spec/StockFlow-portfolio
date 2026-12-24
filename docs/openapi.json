@@ -2067,12 +2067,19 @@
             "maxLength": 100,
             "minLength": 1,
             "title": "Code"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 72,
+            "pattern": "^[ -~]+$",
+            "title": "Password"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "code"
+          "code",
+          "password"
         ],
         "title": "ConfirmIn"
       },

@@ -42,7 +42,7 @@ def deadline() -> timedelta:
 
 
 def backoff_seconds(tries: int) -> float:
-    full = min(_setting("SHIPPING_RETRY_BASE_SECONDS", 5) * 2 ** (tries - 1), 300)
+    full = min(_setting("SHIPPING_RETRY_BASE_SECONDS", 5) * 2 ** min(tries - 1, 30), 300)  # a huge power does not fit a float
     return full * random.uniform(0.5, 1.0)  # jitter
 
 
@@ -53,6 +53,15 @@ def _seconds(value: float):
 def queue_shipment(db: Session, order: Order):
     """Called inside the transaction that marks the order paid, so no paid order is forgotten."""
     db.add(Shipment(organization_id=order.organization_id, order_id=order.id, reference=f"ship_{uuid.uuid4().hex}"))
+
+
+def announce_shipped(db: Session, order: Order):
+    """The fact and the notification about it commit together. Safe to repeat: one message per order."""
+    db.execute(
+        insert(OutboxMessage)
+        .values(organization_id=order.organization_id, order_id=order.id, kind="order_shipped")
+        .on_conflict_do_nothing(constraint="uq_outbox_order_kind")
+    )
 
 
 def _blocked():
@@ -174,12 +183,8 @@ def record(claim: Claim, answer: str | None, tracking: str | None):
             shipment.finished_at = func.now()
             shipment.lease_expires_at = None
             order = _set_order(db, shipment.order_id, "shipped")
-            if order is not None:  # the fact and the notification about it commit together
-                db.execute(
-                    insert(OutboxMessage)
-                    .values(organization_id=order.organization_id, order_id=order.id, kind="order_shipped")
-                    .on_conflict_do_nothing(constraint="uq_outbox_order_kind")
-                )
+            if order is not None:  # None: held by a payment conflict, announced if an admin continues it
+                announce_shipped(db, order)
         else:
             if answer in ("unavailable", "hold"):
                 shipment.status = "pending"  # nothing was created

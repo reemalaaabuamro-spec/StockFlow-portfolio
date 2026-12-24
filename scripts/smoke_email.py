@@ -46,10 +46,13 @@ def main():
         if link is None:
             fail("the email has no confirmation link")
 
-        confirmed = http.post(f"{API}/auth/confirm", json={"code": link.group(2)})
+        code = link.group(2)
+        if http.post(f"{API}/auth/confirm", json={"code": code, "password": "not-" + password}).status_code != 401:
+            fail("the link worked without the right password")
+        confirmed = http.post(f"{API}/auth/confirm", json={"code": code, "password": password})
         if confirmed.status_code != 204:
             fail(f"confirming answered {confirmed.status_code}")
-        if http.post(f"{API}/auth/confirm", json={"code": link.group(2)}).status_code != 404:
+        if http.post(f"{API}/auth/confirm", json={"code": code, "password": password}).status_code != 404:
             fail("the code worked twice")
         after = http.post(f"{API}/auth/login", json={"email": address, "password": password})
         if after.status_code != 200:

@@ -55,7 +55,7 @@ def register(client, mailbox):
         response = client.post("/auth/register", json={"organization_name": name, "name": name.split()[0], "email": email, "password": password})
         assert response.status_code == 202, response.text
         message = [m for m in mailbox if m.to == email.lower()][-1]
-        assert client.post("/auth/confirm", json={"code": code_in(message)}).status_code == 204
+        assert client.post("/auth/confirm", json={"code": code_in(message), "password": password}).status_code == 204
         login = client.post("/auth/login", json={"email": email, "password": password})
         assert login.status_code == 200, login.text
         return {"Authorization": f"Bearer {login.json()['access_token']}"}

@@ -6,6 +6,7 @@ from decimal import Decimal
 import os
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -229,7 +230,7 @@ def test_a_dead_worker_is_replaced_and_the_import_finishes_correctly(client, reg
     assert [e["line_number"] for e in client.get(f"/imports/{job_id}/errors", headers=noor).json()] == [6, 17, 20]
     assert count(ImportRowError) == 3
     assert count(ImportSeenSku) == 0  # cleaned up at the end
-    assert job_row(job_id).attempts == 2
+    assert job_row(job_id).attempts == 1  # the second worker made progress, so the count started again
 
 
 def test_a_crash_inside_a_batch_leaves_no_half_batch(client, register, monkeypatch):
@@ -309,6 +310,57 @@ def test_a_job_that_keeps_killing_its_worker_is_failed_not_retried_forever(clien
     assert service.claim_next("next") is None
     job = job_row(job_id)
     assert job.status == "failed" and "3 attempts" in job.error_message
+
+
+def test_restarts_do_not_fail_a_job_that_moves_forward(client, register, monkeypatch):
+    noor = register("Noor", "admin@noor.example.com")
+    job_id = upload(client, noor, make_csv([f"S-{i:02},Item,1" for i in range(18)]))  # 6 batches of 3
+    monkeypatch.setenv("IMPORT_LEASE_SECONDS", "0")
+
+    def restart(batch_number):
+        raise RuntimeError("the worker was restarted")
+
+    for _ in range(6):
+        worker = service.new_worker_id()
+        assert service.claim_next(worker) == job_id
+        with pytest.raises(RuntimeError):
+            service.process_job(job_id, worker, after_batch=restart)
+    service.run_pending()
+
+    job = job_row(job_id)
+    assert (job.status, job.rows_done, job.created_count) == ("completed", 18, 18)
+
+
+def test_products_are_locked_in_sku_order_whatever_the_file_order(client, register):
+    """Two imports that lock shared products in different orders deadlock. The test holds the first SKU: an import
+    whose file lists it last must wait there, holding none of the others."""
+    noor = register("Noor", "admin@noor.example.com")
+    import_file(client, noor, make_csv(["A,Item,1", "B,Item,1", "C,Item,1"]))
+    job_id = upload(client, noor, make_csv(["C,Item,2", "B,Item,2", "A,Item,2"]))
+    worker = service.new_worker_id()
+    assert service.claim_next(worker) == job_id
+    waiting = text("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+    thread = threading.Thread(target=service.process_job, args=(job_id, worker))
+
+    with engine.connect() as holder:
+        holder.execute(text("SELECT id FROM products WHERE sku = 'A' FOR UPDATE"))
+        thread.start()
+        try:
+            for _ in range(200):
+                with engine.connect() as watcher:
+                    if watcher.scalar(waiting) == 1:
+                        break
+                time.sleep(0.05)
+            else:
+                pytest.fail("the import never waited for the held product")
+            with engine.connect() as other:
+                free = other.scalars(text("SELECT sku FROM products WHERE sku <> 'A' FOR UPDATE SKIP LOCKED")).all()
+        finally:
+            holder.rollback()
+            thread.join()
+
+    assert sorted(free) == ["B", "C"]
+    assert job_row(job_id).status == "completed"
 
 
 def test_import_of_another_company_is_invisible_and_employees_cannot_upload(client, register):
