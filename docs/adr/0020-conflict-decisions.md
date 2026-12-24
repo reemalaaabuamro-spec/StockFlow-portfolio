@@ -44,6 +44,10 @@ conflict that holds its order, refused (422) for a wrong amount, which never mov
 - The page shows two buttons, each with what it does to the stock and the shipment. Cancel is off, with the reason,
   when the shipment is no longer `pending`; the server refuses it anyway.
 
+- **Added 2026-12-24.** The provider repeating a decided answer under a new event id changes nothing (`already
+  decided`, logged): there is one conflict per reason, so holding the order again would leave nothing to close.
+  Continue announces goods that shipped during the hold. Closing a wrong amount restarts the shipping limit too.
+
 ## Alternatives refused
 
 - **Leave it a Known limit and fix the data by hand.** The demo data already had such an order; a real company would

@@ -61,6 +61,7 @@ POLICY = {
     ("GET", "/orders/{order_id}"): (EVERYONE, lambda w: {}, 404),
     ("POST", "/orders/{order_id}/resolve"): (ADMINS, lambda w: {"json": {"outcome": "failed"}}, 404),
     ("POST", "/orders/{order_id}/shipping/retry"): (ADMINS, lambda w: {"json": {"note": "again"}}, 404),
+    ("POST", "/orders/{order_id}/notification/retry"): (ADMINS, lambda w: {"json": {"note": "again"}}, 404),
     ("POST", "/imports"): (STAFF, lambda w: {"files": {"file": ("p.csv", CSV)},
                                              "data": {"organization_id": str(w["org"])}}, 202),
     ("GET", "/imports/{job_id}"): (EVERYONE, lambda w: {}, 404),

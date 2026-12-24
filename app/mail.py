@@ -6,6 +6,7 @@ Nothing here stores a message: a confirmation or invitation code travels in the 
 import logging
 import os
 import smtplib
+import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
 
@@ -45,7 +46,8 @@ def send(message: Message) -> None:
     mail.set_content(message.body)
     with smtplib.SMTP(os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT", "25")), timeout=10) as server:
         if os.environ.get("SMTP_STARTTLS") == "true":
-            server.starttls()
+            # Without a context Python accepts any certificate, and the password below would go to whoever answers.
+            server.starttls(context=ssl.create_default_context())
         if os.environ.get("SMTP_USER"):
             server.login(os.environ["SMTP_USER"], os.environ.get("SMTP_PASSWORD", ""))
         server.send_message(mail)

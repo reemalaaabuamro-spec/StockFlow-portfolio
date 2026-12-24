@@ -27,7 +27,7 @@ from app.imports.spreadsheet import unescape
 log = logging.getLogger("stockflow.imports")
 
 REQUIRED_COLUMNS = ("sku", "name", "price")
-MAX_ATTEMPTS = 3  # a job that crashes its worker this many times is marked failed (poison job)
+MAX_ATTEMPTS = 3  # a job that crashes its worker this many times without finishing a batch is marked failed (poison job)
 
 
 def import_dir() -> Path:
@@ -123,7 +123,7 @@ def claim_next(worker_id: str) -> int | None:
                 return None
             if job.attempts >= MAX_ATTEMPTS:
                 job.status = "failed"
-                job.error_message = f"Gave up after {job.attempts} attempts (the worker kept dying)"
+                job.error_message = f"Gave up after {job.attempts} attempts without progress (the worker kept dying)"
                 job.finished_at = func.now()
                 db.commit()
                 continue
@@ -276,7 +276,8 @@ def _run_batch(job_id: int, worker_id: str, organization_id: int, batch: list):
             for line, c in rejected_dupes:
                 row = {"sku": c["sku"], "name": c["name"], "price": str(c["price"])}
                 errors.append((line, row, f"duplicate SKU in this file, first seen on line {first_seen[c['sku']]}"))
-        to_write = [c for line, c in valid if line in accepted_lines]
+        # In SKU order, so two imports of one company lock shared products in the same order (no deadlock).
+        to_write = sorted((c for line, c in valid if line in accepted_lines), key=lambda c: c["sku"])
 
         created = updated = 0
         if to_write:
@@ -317,6 +318,7 @@ def _run_batch(job_id: int, worker_id: str, organization_id: int, batch: list):
         job.unchanged_count += unchanged
         job.rejected_count += len(errors)
         job.heartbeat_at = func.now()
+        job.attempts = 1  # it moved forward: only attempts stuck at the same place count towards MAX_ATTEMPTS
         db.commit()
 
 
@@ -332,15 +334,18 @@ def run_forever(poll_seconds: float = 1.0):
     worker_id = new_worker_id()
     log.info("worker %s started", worker_id)
     while True:
-        job_id = claim_next(worker_id)
-        if job_id is None:
-            time.sleep(poll_seconds)
-            continue
+        job_id = None
         try:
-            process_job(job_id, worker_id)
+            job_id = claim_next(worker_id)
+            if job_id is None:
+                time.sleep(poll_seconds)
+            else:
+                process_job(job_id, worker_id)
         except Exception:
             # Leave the job as it is: after the lease expires it is retried, up to MAX_ATTEMPTS.
+            # Without a job the database did not answer: wait for it, as the other workers do.
             log.exception("job %s crashed", job_id)
+            time.sleep(poll_seconds)
 
 
 def run_pending(worker_id: str | None = None, after_batch=None) -> int:

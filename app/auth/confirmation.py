@@ -4,6 +4,10 @@ address, so nobody can use an address that is not theirs.
 The code is random, only its hash is stored, it works once and for 24 hours. The link has the code after
 `#`, and the page sends it with POST: a program that opens links by itself (a mail scanner, a preview)
 neither changes anything nor burns the code.
+
+The code alone is not enough: the page also asks for the password typed when registering. Anyone can register
+an address, and the link then goes to its real owner; without the password, that owner's click would switch on
+an account whose password a stranger chose.
 """
 
 import secrets
@@ -11,12 +15,12 @@ from datetime import timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
-from sqlalchemy import func, or_, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app import mail
 from app.auth.models import User
-from app.auth.security import code_hash
+from app.auth.security import check_password, code_hash
 from app.db import get_db
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -43,7 +47,8 @@ def confirmation_message(email: str, code: str) -> mail.Message:
         body=(
             "Open this link to confirm your email address:\n\n"
             f"{mail.web_address()}/confirm#code={code}\n\n"
-            "It works once and for 24 hours. If you did not ask for this, ignore this email.\n"
+            "The page asks for the password you chose when registering. "
+            "The link works once and for 24 hours. If you did not ask for this, ignore this email.\n"
         ),
     )
 
@@ -52,6 +57,7 @@ class ConfirmIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     code: str = Field(min_length=1, max_length=100)
+    password: str = Field(max_length=72, pattern=r"^[ -~]+$")  # as for signing in
 
 
 class ResendIn(BaseModel):
@@ -62,20 +68,28 @@ class ResendIn(BaseModel):
 
 @router.post("/confirm", status_code=204)
 def confirm(data: ConfirmIn, db: Session = Depends(get_db)):
-    # Check and mark in one statement: of any number of requests with the same code, one matches.
+    invalid = HTTPException(404, "This link is not valid or has expired")  # unknown, used and expired look the same
+    usable = (
+        User.confirm_code_hash == code_hash(data.code),
+        User.confirm_expires_at > func.now(),
+        User.confirmed_at.is_(None),
+    )
+    password_hash = db.scalar(select(User.password_hash).where(*usable))
+    db.rollback()  # no connection held during the slow password check
+    if password_hash is None:
+        raise invalid
+    if not check_password(data.password, password_hash):  # the code stays usable: it may be a typing mistake
+        raise HTTPException(401, "Wrong password. Use the one chosen when this address was registered.")
+    # Check and mark in one statement: of any number of requests with the same code, one matches. A new code or a new
+    # registration meanwhile has another hash, so the password checked above is this account's.
     confirmed = db.execute(
         update(User)
-        .where(
-            User.confirm_code_hash == code_hash(data.code),
-            User.confirm_expires_at > func.now(),
-            User.confirmed_at.is_(None),
-        )
+        .where(*usable)
         .values(confirmed_at=func.now(), confirm_code_hash=None, confirm_expires_at=None)
         .returning(User.id)
     ).first()
     if confirmed is None:
-        # Unknown, used and expired look the same.
-        raise HTTPException(404, "This link is not valid or has expired")
+        raise invalid
     db.commit()
 
 

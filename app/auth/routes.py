@@ -12,7 +12,7 @@ from app.auth.confirmation import (
 )
 from app.auth.models import Membership, Organization, User
 from app.auth.security import (
-    PersonName, SESSION_COOKIE, check_password, clear_session_cookie, code_hash, create_token, from_our_page,
+    NO_ACCOUNT_HASH, PersonName, SESSION_COOKIE, check_password, clear_session_cookie, code_hash, create_token, from_our_page,
     hash_password, session_kind, session_owner, set_session_cookie,
 )
 from app.db import get_db
@@ -107,7 +107,9 @@ def forget_unconfirmed(db: Session, user: User) -> None:
 def login(data: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
     kind = session_kind(request)
     user = db.scalar(select(User).where(User.email == data.email.lower()))
-    if user is None or not check_password(data.password, user.password_hash):
+    # Always one password check, also for an unknown email: a faster answer would say it is unknown.
+    right = check_password(data.password, user.password_hash if user else NO_ACCOUNT_HASH)
+    if user is None or not right:
         raise HTTPException(401, "Wrong email or password")
     if user.confirmed_at is None:
         # Said only to someone who knows the password, so it tells a stranger nothing about the address.

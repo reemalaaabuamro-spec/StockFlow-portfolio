@@ -15,6 +15,7 @@ from helpers import setup_shop, with_key
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
+from app.audit.models import AuditLog
 from app.db import engine
 from app.inventory.models import Stock, StockMovement
 from app.orders.models import Order, OrderItem
@@ -452,6 +453,9 @@ def test_admin_resolves_a_real_charge_as_paid_only(fake, shop, monkeypatch):
     assert shop.resolve(order_id, "failed").status_code == 409  # the money was taken
     assert shop.resolve(order_id, "paid").json()["status"] == "paid"
     assert shop.resolve(order_id, "paid").status_code == 409  # already closed
+    with Session(engine) as db:  # who decided, once: the refused tries write nothing
+        [entry] = db.scalars(select(AuditLog))
+        assert (entry.action, entry.note) == ("payment.resolved", f"order {order_id} resolved as paid; the provider said succeeded")
     assert (stock(), releases()) == (8, 0)
 
 

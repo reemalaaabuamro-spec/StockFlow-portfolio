@@ -25,8 +25,8 @@ def login(client, email=EMAIL, password=PASSWORD):
     return client.post("/auth/login", json={"email": email, "password": password})
 
 
-def confirm(client, code):
-    return client.post("/auth/confirm", json={"code": code})
+def confirm(client, code, password=PASSWORD):
+    return client.post("/auth/confirm", json={"code": code, "password": password})
 
 
 def mails_to(mailbox, email=EMAIL):
@@ -96,7 +96,7 @@ def test_a_code_works_once_and_only_while_valid(client, mailbox):
 
 def test_ten_confirms_at_once_confirm_once(client, mailbox):
     sign_up(client)
-    body = {"code": code_in(mailbox[0])}
+    body = {"code": code_in(mailbox[0]), "password": PASSWORD}
     blocked = text(
         "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
     )
@@ -167,8 +167,31 @@ def test_registering_again_replaces_an_account_nobody_confirmed(client, mailbox)
     assert login(client, password="second-pass-123").status_code == 403  # the right password, not confirmed yet
     assert (count("users"), count("organizations"), count("memberships")) == (1, 1, 1)
     assert sql("SELECT name FROM organizations") == [("Second",)]
-    assert confirm(client, code_in(mailbox[1])).status_code == 204
+    assert confirm(client, code_in(mailbox[1]), "second-pass-123").status_code == 204
     assert login(client, password="second-pass-123").status_code == 200
+
+
+def test_the_owner_cannot_switch_on_an_account_with_a_strangers_password(client, mailbox):
+    sign_up(client, password="owner-pass-123")
+    let_a_minute_pass()
+    sign_up(client, name="Evil", password="stranger-pass-1")  # replaces it, and the link goes to the owner
+    code = code_in(mailbox[1])
+
+    assert confirm(client, code, "owner-pass-123").status_code == 401
+    assert client.post("/auth/confirm", json={"code": code}).status_code == 422
+    assert login(client, password="stranger-pass-1").status_code == 403  # still not confirmed
+
+    let_a_minute_pass()
+    sign_up(client, password="owner-pass-123")  # the owner takes the address back
+    assert confirm(client, code_in(mailbox[2]), "owner-pass-123").status_code == 204
+    assert login(client, password="owner-pass-123").status_code == 200
+
+
+def test_a_wrong_password_does_not_use_the_code_up(client, mailbox):
+    sign_up(client)
+    code = code_in(mailbox[0])
+    assert confirm(client, code, "wrong-pass-123").status_code == 401
+    assert confirm(client, code).status_code == 204
 
 
 def test_registering_again_within_a_minute_changes_nothing(client, mailbox):
@@ -274,3 +297,39 @@ def test_the_demo_accounts_are_confirmed_from_the_start(client):
 
     assert sql("SELECT count(*) FILTER (WHERE confirmed_at IS NOT NULL), count(*) FROM users") == [(3, 3)]
     assert login(client, "admin@noor.example.com", demo_seed.PASSWORD).status_code == 200
+
+
+def test_an_unknown_address_costs_one_password_check_too(client, monkeypatch):
+    """A faster answer for an unknown address would tell a stranger which addresses exist."""
+    from app.auth import routes
+
+    sign_up(client)
+    checks = []
+    real = routes.check_password
+    monkeypatch.setattr(routes, "check_password", lambda *args: checks.append(args) or real(*args))
+
+    assert login(client, password="wrong-pass-1").status_code == 401 and len(checks) == 1
+    assert login(client, email="nobody@acme.example.com").status_code == 401 and len(checks) == 2
+
+
+def test_starttls_checks_the_servers_certificate(monkeypatch):
+    import smtplib
+    import ssl
+
+    used = {}
+
+    class Server:
+        def __init__(self, *args, **kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def starttls(self, context=None): used["context"] = context
+        def send_message(self, message): pass
+
+    monkeypatch.setattr(smtplib, "SMTP", Server)
+    monkeypatch.delenv("MAIL_BACKEND")
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_STARTTLS", "true")
+    monkeypatch.delenv("SMTP_USER", raising=False)
+    mail.send(mail.Message(to=EMAIL, subject="s", body="b"))
+
+    assert used["context"].verify_mode == ssl.CERT_REQUIRED and used["context"].check_hostname

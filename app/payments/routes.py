@@ -15,7 +15,7 @@ from app.orders.models import Order, OrderItem
 from app.payments import webhooks
 from app.payments.models import PaymentAttempt, PaymentConflict
 from app.shipping.models import Shipment
-from app.shipping.service import queue_shipment
+from app.shipping.service import announce_shipped, queue_shipment
 
 router = APIRouter(tags=["payments"])
 
@@ -128,6 +128,12 @@ def _order_items(db: Session, order: Order) -> dict[int, int]:
     return dict(db.execute(select(OrderItem.product_id, OrderItem.quantity).where(OrderItem.order_id == order.id)).all())
 
 
+def _restart_shipping_limit(shipment: Shipment | None) -> None:
+    """The 24-hour shipping limit counts from queued_at: the hold is not the shipment's fault."""
+    if shipment is not None and shipment.status == "pending":
+        shipment.queued_at = shipment.next_run_at = func.now()
+
+
 def _decide(db: Session, conflict: PaymentConflict, decision: str) -> None:
     """Move the held order. Locks: shipment, then order, then stock: the order every other writer uses."""
     shipment = db.scalar(select(Shipment).where(Shipment.order_id == conflict.order_id).with_for_update())
@@ -165,9 +171,10 @@ def _decide(db: Session, conflict: PaymentConflict, decision: str) -> None:
     elif conflict.reason == "declined_after_success" and decision == "cancel":
         inventory.release(db, order.organization_id, order.warehouse_id, _order_items(db, order), order.id)
         shipment.status = "cancelled"  # the worker reads the shipment, not the order
-    elif shipment is not None and shipment.status == "pending":
-        # The 24-hour shipping limit counts from queued_at: the hold is not the shipment's fault.
-        shipment.queued_at = shipment.next_run_at = func.now()
+    elif new_status == "shipped":
+        announce_shipped(db, order)  # the worker recorded the shipment while the order was held, and told nobody
+    else:
+        _restart_shipping_limit(shipment)
 
 
 @router.post("/payment-conflicts/{conflict_id}/close")
@@ -212,6 +219,10 @@ def close_conflict(
     if holds:
         _decide(db, conflict, data.decision)
         conflict.decision = data.decision
+    else:  # a wrong amount never moves the order, but its shipment waited for this
+        _restart_shipping_limit(
+            db.scalar(select(Shipment).where(Shipment.order_id == conflict.order_id).with_for_update())
+        )
     if not late:
         conflict.closed_at = func.now()
     db.add(

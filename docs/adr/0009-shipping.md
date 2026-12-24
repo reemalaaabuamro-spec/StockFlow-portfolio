@@ -24,7 +24,10 @@ open conflict.
 - A conflict arriving between the check and the create call cannot stop the shipment. The conflict list
   shows the tracking number so the admin knows the goods left.
 - A `payment_conflict` order stays on hold for good, also after the conflict is closed.
-- A notification is retried without limit, and no alert fires for one that keeps failing.
+- A notification that fails 400 times (`NOTIFICATION_MAX_TRIES`, about a day) is given up: `outbox.gave_up_at` is set
+  and an `ALERT` is logged. The order stays `shipped`, `GET /orders/{id}` says `notification: failed`, and an admin can
+  send it again with `POST /orders/{id}/notification/retry` (audited, same key). The web page does not show this yet.
+  (Added 2026-12-24; before, it was retried without limit.)
 - The payment circuit table (`payment_circuit`) now also holds the shipping row; its name is out of date.
 
 ## Evidence

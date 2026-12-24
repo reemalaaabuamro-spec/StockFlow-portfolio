@@ -321,6 +321,59 @@ def test_a_failed_notification_is_retried_and_arrives_once(fake, shop):
     assert list(ledger(fake)["notifications"].values()) == [order_id]
 
 
+def test_a_message_that_failed_a_thousand_times_does_not_stop_the_others(fake, shop, monkeypatch):
+    monkeypatch.setenv("NOTIFICATION_MAX_TRIES", "10000")
+    first = paid_order(shop)
+    service.process_one()
+    second = paid_order(shop)
+    service.process_one()
+    with Session(engine) as db:
+        db.execute(update(OutboxMessage).where(OutboxMessage.order_id == first).values(tries=5000))
+        db.commit()
+
+    service.run_pending()
+
+    assert sorted(ledger(fake)["notifications"].values()) == sorted([first, second])
+    assert payments.backoff_seconds(5000) <= 300
+
+
+def test_a_notification_that_keeps_failing_is_given_up_and_an_admin_can_send_it_again(fake, shop, client, monkeypatch):
+    monkeypatch.setenv("NOTIFICATION_MAX_TRIES", "3")
+    order_id = paid_order(shop)
+    notification = lambda: client.get(f"/orders/{order_id}", headers=shop.headers).json()["notification"]  # noqa: E731
+    retry = lambda: client.post(f"/orders/{order_id}/notification/retry", json={"note": "receiver fixed"}, headers=shop.headers)  # noqa: E731
+    calls = []
+    real = service.provider.notify
+    monkeypatch.setattr(service.provider, "notify", lambda *args: calls.append(args) or real(*args))
+
+    def rounds(number):
+        for _ in range(number):
+            with Session(engine) as db:
+                db.execute(update(OutboxMessage).values(next_run_at=func.now()))
+                db.commit()
+            service.run_pending()
+
+    assert notification() is None
+    fake.control(notifications="503")
+    service.run_pending()
+    assert notification() == "pending" and retry().status_code == 409
+
+    rounds(6)
+    assert len(calls) == 3  # and not once more
+    assert (notification(), shop.status(order_id)) == ("failed", "shipped")
+
+    fake.control()
+    rounds(1)
+    assert notification() == "failed"  # it does not start again by itself
+    assert retry().json()["notification"] == "pending"
+    service.run_pending()
+
+    assert notification() == "sent" and retry().status_code == 409
+    assert list(ledger(fake)["notifications"].values()) == [order_id]
+    with Session(engine) as db:
+        assert list(db.execute(select(AuditLog.action, AuditLog.note))) == [("notification.retried", "receiver fixed")]
+
+
 def test_demo_with_real_processes_and_real_kills(client):
     """scripts/demo_milestone3.py is acceptance criterion 9; it asserts its own totals."""
     result = subprocess.run(

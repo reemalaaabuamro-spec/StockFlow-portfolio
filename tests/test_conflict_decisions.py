@@ -217,6 +217,52 @@ def test_an_old_closed_conflict_whose_order_moved_on_cannot_be_decided(fake, sho
 # --- races ---------------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("decision", ["continue", "cancel"])
+@pytest.mark.parametrize("make, outcome", [(paid_after_void, "succeeded"), (declined_after_paid, "declined")])
+def test_the_same_answer_again_does_not_hold_a_decided_order(fake, shop, client, make, outcome, decision):
+    order_id = make(shop, client)
+    assert close(client, shop, the_conflict(shop, client), decision).status_code == 200
+    decided = (shop.status(order_id), stock())
+
+    again = deliver(client, order_id, outcome, event_id="evt-again")
+
+    assert again.json() == {"result": "already decided"}
+    assert (shop.status(order_id), stock()) == decided
+    shipping.run_pending()
+    assert shop.status(order_id) == ("shipped" if decision == "continue" else "payment_failed")
+
+
+def test_the_same_answer_again_before_the_decision_keeps_one_open_conflict(fake, shop, client):
+    order_id = declined_after_paid(shop, client)
+    assert deliver(client, order_id, "declined", event_id="evt-again").json() == {"result": "conflict"}
+    assert close(client, shop, the_conflict(shop, client), "continue").status_code == 200
+
+
+def test_goods_shipped_during_the_hold_are_announced_once_on_continue(fake, shop, client):
+    order_id = paid_order(shop)
+    shipping.process_one(after_call=lambda: deliver(client, order_id, "declined"))
+    shipping.run_pending()
+    assert (shop.status(order_id), shipment(order_id).status) == ("payment_conflict", "created")
+    assert ledger(fake)["notifications"] == {}
+
+    assert close(client, shop, the_conflict(shop, client), "continue").status_code == 200
+    shipping.run_pending()
+
+    assert shop.status(order_id) == "shipped"
+    assert list(ledger(fake)["notifications"].values()) == [order_id]
+
+
+def test_closing_a_wrong_amount_after_two_days_still_ships(fake, shop, client):
+    order_id = paid_order(shop)
+    deliver(client, order_id, "succeeded", amount="1.00")
+    change_shipments(queued_at=func.now() - timedelta(days=2))
+
+    assert close(client, shop, the_conflict(shop, client)).status_code == 200
+    shipping.run_pending()
+
+    assert shop.status(order_id) == "shipped"
+
+
 def test_ten_admins_deciding_at_once_decide_once(fake, shop, client, api_url):
     order_id = paid_after_void(shop, client)
     url = api_url.replace("/webhooks/payments", f"/payment-conflicts/{the_conflict(shop, client)['id']}/close")

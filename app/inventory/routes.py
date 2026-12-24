@@ -1,12 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.models import Membership
 from app.auth.security import current_membership, require_role
 from app.catalog.models import Product
+from app.catalog.routes import like_pattern
 from app.db import get_db
 from app.inventory import service
 from app.inventory.models import Stock, Warehouse
@@ -47,6 +48,7 @@ def list_warehouses(
 @router.get("/{warehouse_id}/stock")
 def list_stock(
     warehouse_id: int,
+    q: str | None = Query(None, max_length=100, description="Part of the name or of the SKU, any case"),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     membership: Membership = Depends(current_membership),
@@ -59,7 +61,7 @@ def list_stock(
     )
     if found is None:
         raise HTTPException(404, "Warehouse not found")
-    rows = db.execute(
+    query = (
         select(Product.id, Product.sku, Product.name, Product.price, func.coalesce(Stock.quantity, 0))
         .outerjoin(Stock, (Stock.product_id == Product.id) & (Stock.warehouse_id == warehouse_id))
         .where(Product.organization_id == org_id, Product.deleted_at.is_(None))
@@ -67,9 +69,12 @@ def list_stock(
         .limit(limit)
         .offset(offset)
     )
+    if q and q.strip():
+        pattern = like_pattern(q.strip())  # the same search as GET /products (ADR 0015)
+        query = query.where(or_(Product.name.ilike(pattern, escape="\\"), Product.sku.ilike(pattern, escape="\\")))
     return [
         {"product_id": product_id, "sku": sku, "name": name, "price": str(price), "quantity": quantity}
-        for product_id, sku, name, price, quantity in rows
+        for product_id, sku, name, price, quantity in db.execute(query)
     ]
 
 

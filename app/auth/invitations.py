@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app import mail
 from app.auth.models import Invitation, Membership, Organization, User
-from app.auth.routes import CookieOut, TokenOut, hand_out
+from app.auth.routes import CookieOut, TokenOut, forget_unconfirmed, hand_out
 from app.auth.security import PersonName, code_hash, create_token, hash_password, require_role, session_kind
 from app.db import get_db
 
@@ -79,7 +79,8 @@ def invite(
     db: Session = Depends(get_db),
 ):
     email = data.email.lower()
-    if db.scalar(select(User.id).where(User.email == email)) is not None:
+    # An account nobody confirmed does not count: anyone can make one for an address that is not theirs.
+    if db.scalar(select(User.id).where(User.email == email, User.confirmed_at.is_not(None))) is not None:
         raise HTTPException(409, "Email already registered")  # one email, one company
     organization_id = membership.organization_id
     # A new invitation replaces the open ones for this address: an old link stops working.
@@ -157,6 +158,12 @@ def accept(data: AcceptIn, request: Request, response: Response, db: Session = D
     if taken is None:
         # One answer for unknown, used, expired, revoked and another address.
         raise HTTPException(404, "This invitation is not valid for this email address")
+    existing = db.scalar(select(User).where(User.email == email).with_for_update())
+    if existing is not None:
+        if existing.confirmed_at is not None:
+            db.rollback()  # also gives the invitation back
+            raise HTTPException(409, "Email already registered")
+        forget_unconfirmed(db, existing)  # as registering again does: nobody has used it
     # The code came to this address, so the address is confirmed.
     user = User(email=email, name=data.name, password_hash=password_hash, confirmed_at=func.now())
     try:

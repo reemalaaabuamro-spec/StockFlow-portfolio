@@ -37,12 +37,17 @@ def max_tries() -> int:
     return int(_setting("SHIPPING_MAX_TRIES", 8))
 
 
+def notification_max_tries() -> int:
+    """About a day: the wait between tries soon reaches its 5-minute limit (less the jitter)."""
+    return int(_setting("NOTIFICATION_MAX_TRIES", 400))
+
+
 def deadline() -> timedelta:
     return timedelta(seconds=_setting("SHIPPING_DEADLINE_SECONDS", 24 * 3600))
 
 
 def backoff_seconds(tries: int) -> float:
-    full = min(_setting("SHIPPING_RETRY_BASE_SECONDS", 5) * 2 ** (tries - 1), 300)
+    full = min(_setting("SHIPPING_RETRY_BASE_SECONDS", 5) * 2 ** min(tries - 1, 30), 300)  # a huge power does not fit a float
     return full * random.uniform(0.5, 1.0)  # jitter
 
 
@@ -53,6 +58,15 @@ def _seconds(value: float):
 def queue_shipment(db: Session, order: Order):
     """Called inside the transaction that marks the order paid, so no paid order is forgotten."""
     db.add(Shipment(organization_id=order.organization_id, order_id=order.id, reference=f"ship_{uuid.uuid4().hex}"))
+
+
+def announce_shipped(db: Session, order: Order):
+    """The fact and the notification about it commit together. Safe to repeat: one message per order."""
+    db.execute(
+        insert(OutboxMessage)
+        .values(organization_id=order.organization_id, order_id=order.id, kind="order_shipped")
+        .on_conflict_do_nothing(constraint="uq_outbox_order_kind")
+    )
 
 
 def _blocked():
@@ -174,12 +188,8 @@ def record(claim: Claim, answer: str | None, tracking: str | None):
             shipment.finished_at = func.now()
             shipment.lease_expires_at = None
             order = _set_order(db, shipment.order_id, "shipped")
-            if order is not None:  # the fact and the notification about it commit together
-                db.execute(
-                    insert(OutboxMessage)
-                    .values(organization_id=order.organization_id, order_id=order.id, kind="order_shipped")
-                    .on_conflict_do_nothing(constraint="uq_outbox_order_kind")
-                )
+            if order is not None:  # None: held by a payment conflict, announced if an admin continues it
+                announce_shipped(db, order)
         else:
             if answer in ("unavailable", "hold"):
                 shipment.status = "pending"  # nothing was created
@@ -213,13 +223,22 @@ def deliver_one() -> bool:
     with Session(engine) as db:
         message = db.scalar(
             select(OutboxMessage)
-            .where(OutboxMessage.sent_at.is_(None), OutboxMessage.next_run_at <= func.now())
+            .where(
+                OutboxMessage.sent_at.is_(None),
+                OutboxMessage.gave_up_at.is_(None),
+                OutboxMessage.next_run_at <= func.now(),
+            )
             .order_by(OutboxMessage.id)
             .limit(1)
             .with_for_update(skip_locked=True)
         )
         if message is None:
             return False
+        if message.tries >= notification_max_tries():
+            log.error("ALERT notification %s of order %s given up after %s tries", message.kind, message.order_id, message.tries)
+            message.gave_up_at = func.now()
+            db.commit()
+            return True  # there may be others
         message.tries += 1
         message.next_run_at = func.now() + _seconds(max(backoff_seconds(message.tries), 30))  # acts as a lease
         key, order_id, kind, message_id = f"outbox-{message.id}", message.order_id, message.kind, message.id

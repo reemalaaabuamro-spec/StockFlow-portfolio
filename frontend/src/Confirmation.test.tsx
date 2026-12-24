@@ -24,6 +24,7 @@ beforeEach(() => {
     const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
     sent.push({ method: init.method ?? "GET", path: pathname, body });
     if (pathname === "/auth/confirm") {
+      if (codeWorks && body.password !== "test-pass-123") return json({ detail: "Wrong password." }, 401);
       if (!codeWorks) return json({ detail: "This link is not valid or has expired" }, 404);
       confirmed = true;
       return new Response(null, { status: 204 });
@@ -57,19 +58,38 @@ function start(path: string) {
   return userEvent.setup();
 }
 
+async function confirmWith(user: ReturnType<typeof userEvent.setup>, password: string) {
+  await user.clear(await screen.findByLabelText("Password"));
+  await user.type(screen.getByLabelText("Password"), password);
+  await user.click(screen.getByRole("button", { name: "Confirm email" }));
+}
+
 const confirms = () => sent.filter((r) => r.path === "/auth/confirm");
 
-test("the link confirms with POST, once, and leads to the login page with the message", async () => {
-  start("/confirm#code=the-secret-code");
+test("the link and the password confirm with one POST and lead to the login page with the message", async () => {
+  const user = start("/confirm#code=the-secret-code");
+  await screen.findByRole("heading", { name: "Confirm your email" });
+  expect(confirms()).toEqual([]); // opening the link changes nothing
+  await confirmWith(user, "test-pass-123");
 
   await screen.findByRole("heading", { name: "Welcome back" });
   expect(screen.getByText("Email confirmed, please sign in.")).toBeTruthy();
-  expect(confirms()).toEqual([{ method: "POST", path: "/auth/confirm", body: { code: "the-secret-code" } }]);
+  expect(confirms()).toEqual([{ method: "POST", path: "/auth/confirm", body: { code: "the-secret-code", password: "test-pass-123" } }]);
+});
+
+test("a wrong password is said and can be typed again", async () => {
+  const user = start("/confirm#code=the-secret-code");
+  await confirmWith(user, "not-my-password");
+  await screen.findByText(/Wrong password/);
+  await confirmWith(user, "test-pass-123");
+  await screen.findByRole("heading", { name: "Welcome back" });
+  expect(confirms()).toHaveLength(2);
 });
 
 test("a link that does not work offers a new email, asking for the address", async () => {
   codeWorks = false;
   const user = start("/confirm#code=old");
+  await confirmWith(user, "test-pass-123");
 
   await screen.findByRole("heading", { name: "This link did not work" });
   await user.type(screen.getByLabelText("Your email address"), "sami@noor.example.com");

@@ -15,7 +15,9 @@
 - Heartbeat is written by every batch, in the same transaction as the progress.
 - Fencing: every batch first locks the job row and checks `claimed_by` and `status = running`. A worker
   that was slow and lost the job cannot write anything.
-- Poison jobs: `attempts` is counted at claim; after 3 the job is `failed`.
+- Poison jobs: `attempts` is counted at claim and starts again at 1 with every finished batch; after 3
+  attempts without progress the job is `failed`. (Before 2026-12-24, three restarts failed a healthy long import.)
+- Products are written in SKU order, so two imports of one company cannot deadlock on the products they share.
 - Rejected rows can be downloaded as CSV (sku,name,price + line_number,reason), fixed and uploaded again;
   extra columns are ignored.
 

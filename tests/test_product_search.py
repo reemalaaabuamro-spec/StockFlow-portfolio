@@ -85,3 +85,22 @@ def test_a_very_long_search_is_refused(client, register):
     admin = register("Noor", "admin@noor.example.com")
     assert client.get("/products", params={"q": "x" * 101}, headers=admin).status_code == 422
     assert client.get("/products", params={"q": "x" * 100}, headers=admin).status_code == 200
+
+
+def test_the_stock_of_a_warehouse_is_searched_the_same_way(client, register):
+    admin = register("Noor", "admin@noor.example.com")
+    other = register("Quds", "admin@quds.example.com")
+    laptop = add(client, admin, "LAP-001", "Gaming Laptop")
+    add(client, admin, "P-1", "100% Cotton")
+    add(client, other, "LAP-001", "Gaming Laptop")
+    warehouse = client.post("/warehouses", json={"name": "Main"}, headers=admin).json()["id"]
+    client.post(f"/warehouses/{warehouse}/receive", json={"product_id": laptop, "quantity": 4}, headers=admin)
+
+    def stock(q):
+        rows = client.get(f"/warehouses/{warehouse}/stock", params={"q": q}, headers=admin).json()
+        return [(r["sku"], r["quantity"]) for r in rows]
+
+    assert stock("laptop") == [("LAP-001", 4)]
+    assert stock("%") == [("P-1", 0)]
+    assert stock(" ") == [("LAP-001", 4), ("P-1", 0)]
+    assert stock("nothing") == []
