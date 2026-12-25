@@ -138,12 +138,12 @@ test("an employee sees that it failed but gets no button", async () => {
   expect(screen.queryByRole("button", { name: "Send again" })).toBeNull();
 });
 
-test("in the public demo a new company leads to the login page, and the page says what is different", async () => {
+test("in the public demo a new company leads to the login page, which names the demo account", async () => {
   vi.stubEnv("VITE_LIVE_DEMO", "true");
   const user = start("/");
   expect((await screen.findByRole("note")).textContent).toContain("demo-pass-123");
   await user.click(screen.getByRole("link", { name: "Create your company" }));
-  expect(screen.getByRole("note").textContent).toContain("erased");
+  expect(screen.queryByRole("note")).toBeNull();
   await user.type(screen.getByLabelText("Company name"), "Mine");
   await user.type(screen.getByLabelText("Your name"), "Layla");
   await user.type(screen.getByLabelText("Email"), "me@x.example.com");
