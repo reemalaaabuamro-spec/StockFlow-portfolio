@@ -32,7 +32,7 @@ export function JoinPage() {
   }
 
   return (
-    <AuthLayout title="Join your company" description="Use the email address the invitation was made for.">
+    <AuthLayout title="Join your company" description="Use the email address the invitation was made for. If it already has an account, enter the password of that account.">
       <ErrorMessage error={error ? { message: error } : null} />
       {code ? (
         <form onSubmit={submit} className="flex flex-col gap-5">

@@ -9,9 +9,11 @@ import jwt
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import StringConstraints
+from sqlalchemy import delete, exists, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.auth.models import Membership
+from app.auth.models import EndedToken, Membership
 from app.db import get_db
 
 SECRET_KEY = os.environ["SECRET_KEY"]
@@ -51,6 +53,7 @@ def create_token(user_id: int, organization_id: int, version: int = 0) -> str:
         "sub": str(user_id),
         "org": organization_id,
         "ver": version,  # Membership.token_version
+        "jti": secrets.token_hex(16),  # names this one token, so that logging out can end it
         "exp": datetime.now(timezone.utc) + TOKEN_LIFETIME,
     }
     return jwt.encode(payload, SECRET_KEY, algorithm="HS256")
@@ -89,9 +92,13 @@ def _authenticate(request: Request, credentials: HTTPAuthorizationCredentials | 
     except jwt.InvalidTokenError:
         raise unauthorized
     # Read the role from the database, so a removed member loses access at once.
-    membership = db.get(Membership, (payload["org"], int(payload["sub"])))
+    found = db.execute(
+        select(Membership, exists().where(EndedToken.jti == payload.get("jti")))
+        .where(Membership.organization_id == payload["org"], Membership.user_id == int(payload["sub"]))
+    ).first()
+    membership, ended = found or (None, False)
     # A token from before versions existed has none; it counts as 0, the version every membership started with.
-    if membership is None or payload.get("ver", 0) != membership.token_version:
+    if membership is None or ended or payload.get("ver", 0) != membership.token_version:
         raise unauthorized
     if cookie is not None and expect_user:
         # One cookie serves every tab. A tab still showing an account another tab has since replaced must not act
@@ -100,6 +107,10 @@ def _authenticate(request: Request, credentials: HTTPAuthorizationCredentials | 
         if expected is None:
             raise HTTPException(400, "X-Expected-User is required with the session cookie")
         if expected != str(membership.user_id):
+            raise HTTPException(409, "This browser is now signed in as another account")
+        # The same person, but another tab switched to another of their companies (ADR 0024).
+        company = request.headers.get("x-expected-company")
+        if company is not None and company != str(membership.organization_id):
             raise HTTPException(409, "This browser is now signed in as another account")
     # Give the connection back now. Otherwise this request keeps a pooled connection while it
     # waits for a worker thread to run the endpoint, and under load every connection is held
@@ -139,6 +150,19 @@ def session_kind(request: Request) -> Literal["cookie", "bearer"]:
     if origin is None or origin == f"{request.url.scheme}://{request.headers.get('host')}":
         return "bearer"
     raise HTTPException(403, "This request did not come from the StockFlow page")
+
+
+def end_token(db: Session, token: str) -> None:
+    """Ends this one token before its hour is over. One that is not valid (any more) needs nothing."""
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=["HS256"], options={"require": ["sub", "org", "exp"]})
+    except jwt.InvalidTokenError:
+        return
+    if "jti" in payload:
+        expires = datetime.fromtimestamp(payload["exp"], timezone.utc)
+        db.execute(delete(EndedToken).where(EndedToken.expires_at < func.now()))
+        db.execute(insert(EndedToken).values(jti=payload["jti"], expires_at=expires).on_conflict_do_nothing())
+        db.commit()
 
 
 def set_session_cookie(response: Response, token: str) -> None:

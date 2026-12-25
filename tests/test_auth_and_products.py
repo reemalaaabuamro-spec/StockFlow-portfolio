@@ -14,13 +14,14 @@ def test_login_succeeds_and_wrong_password_fails(client, register):
     assert client.post("/auth/login", json={**good, "password": "wrong-pass"}).status_code == 401
 
 
-def test_duplicate_email_is_rejected(client, register):
+def test_a_duplicate_email_makes_no_second_account(client, register, mailbox):
     register("Noor", "admin@noor.example.com")
     response = client.post(
         "/auth/register",
         json={"organization_name": "Other", "name": "Other", "email": "ADMIN@noor.example.com", "password": "test-pass-123"},
     )
-    assert response.status_code == 409
+    assert response.status_code == 202  # says nothing about the address: see test_email_confirmation
+    assert client.post("/auth/login", json={"email": "admin@noor.example.com", "password": "test-pass-123"}).status_code == 200
 
 
 def test_missing_and_forged_tokens_are_rejected(client):

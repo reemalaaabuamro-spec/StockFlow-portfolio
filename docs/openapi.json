@@ -119,13 +119,38 @@
           "auth"
         ],
         "summary": "Logout",
-        "description": "Ends the session of this browser: only the server can remove an HttpOnly cookie. The token itself stays valid\nuntil it expires (at most an hour), as a Bearer token always did: a known limit (ADR 0019).",
+        "description": "Removes the cookie and ends the token, so a copy of it stops working too (ADR 0025).",
         "operationId": "logout_auth_logout_post",
         "responses": {
           "204": {
             "description": "Successful Response"
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/auth/logout-everywhere": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Logout Everywhere",
+        "description": "Ends every session of this person, on every device and in every company.",
+        "operationId": "logout_everywhere_auth_logout_everywhere_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/me": {
@@ -642,6 +667,105 @@
             }
           }
         }
+      }
+    },
+    "/auth/switch": {
+      "post": {
+        "tags": [
+          "companies"
+        ],
+        "summary": "Switch",
+        "operationId": "switch_auth_switch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TokenOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CookieOut"
+                    }
+                  ],
+                  "title": "Response Switch Auth Switch Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/companies": {
+      "post": {
+        "tags": [
+          "companies"
+        ],
+        "summary": "Create Company",
+        "description": "Another company for someone who has an account already; they become its admin. Registering is for new people.",
+        "operationId": "create_company_companies_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompanyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/suppliers": {
@@ -2362,6 +2486,22 @@
         ],
         "title": "CloseIn"
       },
+      "CompanyIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "CompanyIn"
+      },
       "ConfirmIn": {
         "properties": {
           "code": {
@@ -2866,6 +3006,20 @@
           "deleted"
         ],
         "title": "SupplierRef"
+      },
+      "SwitchIn": {
+        "properties": {
+          "company_id": {
+            "type": "integer",
+            "title": "Company Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "company_id"
+        ],
+        "title": "SwitchIn"
       },
       "TokenOut": {
         "properties": {

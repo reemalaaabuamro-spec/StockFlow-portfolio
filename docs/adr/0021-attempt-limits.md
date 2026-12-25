@@ -11,6 +11,8 @@ Date: 2026-12-24. Status: accepted.
 | Sign-in tries | 100 in 15 minutes | address (guesses from many clients) |
 | Registering, a new confirmation email, a forgotten password | 20 an hour, each | client |
 | Invitations | 50 a day | company |
+| New companies | 5 a day | person |
+| All requests (added 2026-12-25) | 600 a minute | client |
 
 - Over a limit the answer is 429 with `Retry-After`. The right password is refused too: otherwise the answer would
   tell a guesser when they found it.
@@ -33,7 +35,9 @@ Date: 2026-12-24. Status: accepted.
 
 - A client is an IP address. Behind a reverse proxy uvicorn must be started with `--forwarded-allow-ips`, else every
   visitor is one client. In `docker compose` every browser on the computer is one client.
-- Other endpoints have no limit.
+- The limit on all requests is counted in the memory of each API process, not in the database: a write for every
+  request would cost more than it protects. Several processes therefore allow several times as much. Set
+  `REQUESTS_PER_MINUTE=0` for load tests.
 - The table is not cleaned while nobody signs in.
 
 ## Evidence

@@ -10,12 +10,12 @@ import { useSession } from "./session";
 
 export function LoginPage() {
   const { login, busy, notice } = useSession();
-  const [email, setEmail] = useState("");
+  // "Email confirmed" and the like arrive from another page as the state of the navigation, and from registering the email.
+  const arrived = useLocation().state as { notice?: string; email?: string } | null;
+  const [email, setEmail] = useState(arrived?.email ?? "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [unconfirmed, setUnconfirmed] = useState(false);
-  // "Email confirmed" arrives from the confirm page as the state of the navigation.
-  const arrived = (useLocation().state as { notice?: string } | null)?.notice;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -36,7 +36,7 @@ export function LoginPage() {
 
   return (
     <AuthLayout title="Welcome back" description="Sign in to your company.">
-      {(notice ?? arrived) && <p className="mb-4 rounded-xl bg-[#fdf0d0] px-4 py-3 text-[#7c5008]">{notice ?? arrived}</p>}
+      {(notice ?? arrived?.notice) && <p className="mb-4 rounded-xl bg-[#fdf0d0] px-4 py-3 text-[#7c5008]">{notice ?? arrived?.notice}</p>}
       <ErrorMessage error={error ? { message: error } : null} />
       {unconfirmed && <div className="mb-5"><ResendEmail email={email} /></div>}
       <DemoNote>

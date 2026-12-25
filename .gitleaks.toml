@@ -1,0 +1,12 @@
+# gitleaks (the "secrets" job of CI) with its own rules, minus what only looks like a secret here.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up passwords of the tests and the demo, the fake provider's tokens, and the test of log masking"
+regexTarget = "line"
+regexes = [
+  '''"[a-z]+(-[a-z]+)*-pass-\d+"''',
+  '''"tok_[a-z0-9_]+"''',
+  '''TOKEN = "eyJhbGciOiJIUzI1NiJ9" \+ "\." \+ "eyJzdWIiOiIxIn0"''',
+]

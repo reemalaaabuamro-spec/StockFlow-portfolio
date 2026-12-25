@@ -1,0 +1,10 @@
+{$STOCKFLOW_DOMAIN} {
+	# Only this name, and only once it is opened over HTTPS.
+	header Strict-Transport-Security "max-age=31536000"
+	handle_path /api/* {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy web:8080
+	}
+}

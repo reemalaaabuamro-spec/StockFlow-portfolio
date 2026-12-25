@@ -138,7 +138,7 @@ test("an employee sees that it failed but gets no button", async () => {
   expect(screen.queryByRole("button", { name: "Send again" })).toBeNull();
 });
 
-test("in the public demo a new company is signed in at once, and the page says what is different", async () => {
+test("in the public demo a new company leads to the login page, and the page says what is different", async () => {
   vi.stubEnv("VITE_LIVE_DEMO", "true");
   const user = start("/");
   expect((await screen.findByRole("note")).textContent).toContain("demo-pass-123");
@@ -149,6 +149,7 @@ test("in the public demo a new company is signed in at once, and the page says w
   await user.type(screen.getByLabelText("Email"), "me@x.example.com");
   await user.type(screen.getByLabelText("Password"), "test-pass-123");
   await user.click(screen.getByRole("button", { name: "Create company" }));
-  await screen.findByRole("heading", { name: "Orders" });
-  expect(sent.map((r) => r.path)).toEqual(["/auth/register", "/auth/login"]);
+  await screen.findByText("Your company is ready. Sign in.");
+  expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("me@x.example.com");
+  expect(sent.map((r) => r.path)).toEqual(["/auth/register"]); // not signed in yet
 });

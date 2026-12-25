@@ -26,7 +26,7 @@ the request. The link carries the code after `#`, so it is not sent to the web s
 
 - No email is sent. The admin passes the link on, and the server cannot prove the person owns the address:
   whoever has the link and knows the address can use it.
-- One email belongs to one company, so a registered and confirmed address cannot be invited (409). This also tells an admin
+- (Changed by [ADR 0024](0024-several-companies.md): an account can be in several companies.) One email belongs to one company, so a registered and confirmed address cannot be invited (409). This also tells an admin
   that the address has an account.
 - Changing a role and removing a member: [ADR 0023](0023-members.md).
 - `test_ten_accepts_at_once_make_one_account` holds the invitation's row until all ten requests wait on it,

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DEMO_COMPANIES, DEMO_PASSWORD, demoEmail, showDemoAccounts } from "@/demoAccounts";
 import { useApiQuery, useSession } from "@/session";
+import { AccountMenu } from "@/components/layout/AccountMenu";
 import { greeting } from "@/lib/greeting";
 import type { Dashboard } from "@/components/DashboardTop";
 
@@ -154,6 +155,7 @@ function TopBar() {
           })}
         </div>
       )}
+      <AccountMenu />
       <Button variant="outline" size="sm" onClick={() => logout()}>
         <LogOut /> Log out
       </Button>

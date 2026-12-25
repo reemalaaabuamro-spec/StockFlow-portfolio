@@ -13,6 +13,8 @@ _PATTERNS = [
     (re.compile(r"(?i)(bearer\s+)[^\s\"',]+"), r"\1***"),
     # password=..., "payment_token": "...", ?access_token=...
     (re.compile(r"(?i)((?:password|passwd|secret|token|signature)[\w-]*[\"']?\s*[=:]\s*[\"']?)[^\s\"'&,}]+"), r"\1***"),
+    # PostgreSQL quotes the row or key in a second line of its error. It may be several lines long.
+    (re.compile(r"(\bDETAIL:\s*).+?(?=\n(?:HINT|CONTEXT|LOCATION|QUERY):|\n\[SQL|\n\s*\n|\Z)", re.DOTALL), r"\1***"),
     (re.compile(r"(://[^/\s:@]+:)[^@\s]+(@)"), r"\1***\2"),  # the password of a database URL
 ]
 

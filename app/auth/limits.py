@@ -25,6 +25,7 @@ MAIL_WINDOW = timedelta(hours=1)
 MAILS_PER_CLIENT = 20  # registering, a new confirmation email, a forgotten password: each
 INVITATION_WINDOW = timedelta(days=1)
 INVITATIONS_PER_COMPANY = 50
+COMPANIES_PER_PERSON = 5  # new ones, a day
 
 
 def client_of(request: Request) -> str:
@@ -95,3 +96,7 @@ def count_mail(db: Session, what: str, request: Request) -> None:
 
 def count_invitation(db: Session, organization_id: int) -> None:
     _count(db, [(_key("invitation", organization_id), INVITATIONS_PER_COMPANY)], INVITATION_WINDOW)
+
+
+def count_company(db: Session, user_id: int) -> None:
+    _count(db, [(_key("company", user_id), COMPANIES_PER_PERSON)], INVITATION_WINDOW)

@@ -118,17 +118,10 @@ def test_only_an_admin_invites(client, register):
         assert response.status_code == 403, role
 
 
-def test_an_address_that_has_an_account_is_refused(client, register):
+def test_a_member_is_not_invited_again(client, register):
     admin = register("Noor", "admin@noor.example.com")
-    register("Quds", "admin@quds.example.com")
-    response = client.post("/invitations", json={"email": "admin@quds.example.com", "role": "employee"}, headers=admin)
+    response = client.post("/invitations", json={"email": "Admin@noor.example.com", "role": "employee"}, headers=admin)
     assert response.status_code == 409
-
-    # Registered elsewhere after being invited: refused, and the invitation is not used up.
-    invitation = invite(client, admin)
-    register("Other", "sami@noor.example.com")
-    assert accept(client, invitation["code"]).status_code == 409
-    assert [i["id"] for i in client.get("/invitations", headers=admin).json()] == [invitation["id"]]
 
 
 def test_an_account_nobody_confirmed_does_not_block_an_invitation(client, register):

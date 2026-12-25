@@ -1,6 +1,6 @@
 # ADR 0019: the browser's session is an HttpOnly cookie
 
-Date: 2026-12-21. Status: accepted.
+Date: 2026-12-21. Status: accepted. Logging out now ends the token too: [ADR 0025](0025-ending-sessions.md).
 
 ## Context
 

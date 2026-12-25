@@ -39,6 +39,9 @@ POLICY = {
         "email": "new@noor.example.com", "role": "employee", "organization_id": w["org"]}}, 422),
     ("GET", "/invitations"): (ADMINS, lambda w: {}, "empty"),
     ("DELETE", "/invitations/{invitation_id}"): (ADMINS, lambda w: {}, 404),
+    ("POST", "/auth/logout-everywhere"): (EVERYONE, lambda w: {}, 204),  # B's own sessions, see test_sessions
+    ("POST", "/auth/switch"): (EVERYONE, lambda w: {"json": {"company_id": w["org"]}}, 404),
+    ("POST", "/companies"): (EVERYONE, lambda w: {"json": {"name": "Another"}}, 201),
     ("GET", "/members"): (ADMINS, lambda w: {}, 200),  # B sees B's own, see test_members
     ("PUT", "/members/{user_id}"): (ADMINS, lambda w: {"json": {"role": "manager"}}, 404),
     ("DELETE", "/members/{user_id}"): (ADMINS, lambda w: {}, 404),

@@ -13,6 +13,7 @@ if not make_url(test_url).database.endswith("_test"):
     raise RuntimeError("Refusing to run: the test database name must end with _test")
 os.environ["DATABASE_URL"] = test_url
 os.environ["FRONTEND_ORIGIN"] = "http://127.0.0.1:5173"
+os.environ["REQUESTS_PER_MINUTE"] = "0"  # all tests come from one address; test_guards.py sets it
 os.environ["MAIL_BACKEND"] = "memory"  # nothing leaves the process: the tests read the "sent" list
 
 from alembic import command  # noqa: E402

@@ -21,12 +21,15 @@ export interface RequestOptions {
   headers?: Record<string, string>;
   /** The account this screen shows (its user id). With it the API refuses to act for another one (ADR 0019). */
   asUser?: number;
+  /** The company this screen shows: the same person may have switched to another one in another tab (ADR 0024). */
+  asCompany?: number;
   blob?: boolean; // a file to save, not JSON
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { ...options.headers };
   if (options.asUser !== undefined) headers["X-Expected-User"] = String(options.asUser);
+  if (options.asCompany !== undefined) headers["X-Expected-Company"] = String(options.asCompany);
   let body: BodyInit | undefined;
   if (options.body instanceof FormData) body = options.body;
   else if (options.body !== undefined) {

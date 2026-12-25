@@ -7,6 +7,7 @@ import logging
 import os
 import smtplib
 import ssl
+import time
 from dataclasses import dataclass
 from email.message import EmailMessage
 
@@ -59,10 +60,26 @@ def send(message: Message) -> None:
         server.send_message(mail)
 
 
+RETRY_AFTER = (2, 10)  # seconds. Short: the task holds a thread, and the page has a "Resend" button for longer outages
+
+
+def _may_pass(error: Exception) -> bool:
+    """No connection, or an answer that means "later" (4xx). A refused password or address stays refused."""
+    if isinstance(error, smtplib.SMTPRecipientsRefused):
+        return all(400 <= code < 500 for code, _ in error.recipients.values())
+    if isinstance(error, smtplib.SMTPResponseException) and not isinstance(error, smtplib.SMTPConnectError):
+        return 400 <= error.smtp_code < 500
+    return isinstance(error, OSError) and not isinstance(error, ssl.SSLCertVerificationError)
+
+
 def send_safely(message: Message) -> None:
-    """For a background task: the answer has gone already, so a failure can only be logged. The log gets
-    the kind of error, never the message, which holds a code."""
-    try:
-        send(message)
-    except Exception as error:  # noqa: BLE001 - any failure must stay inside the task
-        log.error("an email could not be sent (%s)", type(error).__name__)
+    """For a background task: the answer has gone already, so a failure is tried again and then only logged. The log
+    gets the kind of error, never the message, which holds a code."""
+    for wait in (*RETRY_AFTER, None):
+        try:
+            return send(message)
+        except Exception as error:  # noqa: BLE001 - any failure must stay inside the task
+            if wait is None or not _may_pass(error):
+                log.error("an email could not be sent (%s)", type(error).__name__)
+                return
+        time.sleep(wait)

@@ -1,7 +1,13 @@
 # Security: risks and the test that covers each
 
-Date: 2026-12-20. Tests are in `tests/`. Each protection was removed in turn (25 mutations, then 23 more for the
-session cookie: 14 on the server, 9 on the page) and a test failed every time.
+Date: 2026-12-25. Tests are in `tests/`. The protections were removed one at a time to see whether a test fails:
+
+- 2026-12-20 and 21: 25 mutations, then 23 for the session cookie (14 on the server, 9 on the page). All failed a test.
+- 2026-12-25: 62 more, for the attempt limits, password reset, members, the demo, ending sessions, several companies and
+  the limit on requests. Three went unnoticed at first and got a better test; now all fail one. One further mutation,
+  letting employees change roles, changes nothing: a second check of the caller refuses it.
+
+Not removed one at a time: what CI itself does (the scans, HTTPS).
 
 ## Access
 
@@ -39,6 +45,13 @@ session cookie: 14 on the server, 9 on the page) and a test failed every time.
 | A name with a control character, a newline or 101 characters is sent when registering or joining | refused with 422 before anything is stored; the name is shown as text, never as markup | `test_user_name.py::test_a_missing_or_broken_name_is_refused_when_registering` |
 | Someone joins a company, or takes a higher role, without permission | only an admin creates invitations; company and role come from the stored invitation; extra fields are refused | `test_invitations.py` |
 | An invitation used twice, late, by another address, or after it was revoked | one conditional `UPDATE`, in the same transaction as the new account; only the hash of the code is stored | `test_invitations.py::test_ten_accepts_at_once_make_one_account` |
+| Registering tells whether an address has an account | the same answer either way; only the owner gets an email about it (not in the demo, which sends none) | `test_email_confirmation.py::test_a_confirmed_address_cannot_be_registered_again` |
+| An admin invites someone who has an account elsewhere, and uses the code to get into it | joining with an account in use needs its password, counted by the sign-in limits | `test_companies.py::test_only_the_password_of_the_account_joins_it`, `::test_an_invitation_is_no_way_around_the_limit_on_guesses` |
+| Switching to a company one is not in | the membership is checked; 404 as for one that does not exist | `test_companies.py::test_nobody_switches_to_a_company_they_are_not_in` |
+| A tab still showing one company acts in the one another tab switched to | the page names its company (`X-Expected-Company`), another one is 409 | `test_companies.py::test_a_tab_still_showing_the_other_company_cannot_act_in_this_one` |
+| A copied session goes on working after logging out | logging out ends the token itself, here or on every device ([ADR 0025](adr/0025-ending-sessions.md)) | `test_sessions.py` |
+| A script put into the page runs, or sends data away | Content-Security-Policy: only our own files run, and the page may only talk to the API | `test_demo_server.py`, and CI for the nginx image |
+| One client keeps the API busy | 600 requests a minute per client | `test_guards.py::test_one_client_cannot_keep_the_api_busy` |
 | Fake payment webhook | HMAC over timestamp and body | `::test_the_webhook_refuses_an_unsigned_call`, `test_webhooks.py` |
 
 ## Input
@@ -57,19 +70,19 @@ session cookie: 14 on the server, 9 on the page) and a test failed every time.
 | Risk | Protection | Test |
 |---|---|---|
 | Secrets committed to Git | `.env` ignored | `test_security_secrets.py` (this machine's `.env` values and key/token patterns, all history) |
+| Secrets of a kind nobody thought of, in any commit | gitleaks reads the whole history on every push | the `secrets` job of CI |
+| A dependency with a known vulnerability | `pip-audit` and `npm audit` every week and when versions change; Dependabot proposes updates | `.github/workflows/audit.yml` |
 | Passwords or tokens in logs | masking of every log record | `::test_passwords_and_tokens_are_masked_in_log_messages`, `::test_the_access_log_still_works_and_masks_the_query` |
 | A database error printing password hashes or card tokens | `hide_parameters` | `::test_a_database_error_does_not_print_the_values` |
+| PostgreSQL's own error quoting a row (`DETAIL`) | the quoted part is masked in every log record | `test_guards.py::test_the_row_postgresql_quotes_is_masked` |
 | The validation error echoing a password | input removed from 422 answers | `test_security_input.py::test_an_invalid_request_does_not_echo_what_was_sent` |
 
 ## Not covered
 
-- **Known limit:** email. It is sent once, after the answer, with no queue or retry. The only limit is one confirmation email a minute per account, besides the limits per client and per company ([ADR 0021](adr/0021-attempt-limits.md)). A company name typed by a registrant appears in invitation emails (one line, plain text). An account that never confirms stays until the same address registers again. Mailpit has no login and is for development only.
-- **Known limit:** only signing in, sending emails and inviting are limited ([ADR 0021](adr/0021-attempt-limits.md)). A client is an IP address: many clients together can use up the tries of one address and keep its owner out for 15 minutes.
-- **Known limit:** registration answers 409 for a known email, so it reveals which emails exist. A client can register 20 times an hour, so testing a long list is slow, not impossible.
-- **Known limit:** one email belongs to one company. Registering an email that another company already uses is refused, and login enters the first company only.
-- A token or session cookie stays valid for its hour. `POST /auth/logout` removes the cookie from this browser but does not revoke it: a copy works until it expires. Changing a forgotten password ends every session of the account, and removing the membership stops it at once; there is no "log out everywhere" button.
-- `HttpOnly` keeps a script from reading the session, not from using it while the page is open. `Secure` is set only when the page is on HTTPS, which nothing is yet.
-- PostgreSQL's own error text can quote a row's values (`DETAIL`); only known shapes get masked.
-- Isolation lives in the application's queries. The database does not enforce it: no row level security, by decision ([ADR 0012](adr/0012-tenant-isolation-in-the-application.md)).
-- Dependencies are not scanned for known vulnerabilities. Docker Compose has no HTTPS; the [demo](deploy.md) gets it from its host.
-- The history scan knows this machine's secrets and a few patterns, not every possible secret.
+- **Row level security**, by decision ([ADR 0012](adr/0012-tenant-isolation-in-the-application.md)): isolation lives in the application's queries and the database does not enforce it by itself. The composite foreign keys do stop rows of two companies from being linked.
+- **Email** is tried three times within seconds, by the API process itself. If the process stops in between, or the mail server is away for longer, the email is lost and the person asks again. A queue would have to store the codes, which the database now keeps only as hashes. Mailpit has no login and is for development only.
+- **A client is an IP address.** Many clients together can use up the sign-in tries of one address and keep its owner out for 15 minutes: any limit per address can be used this way. Resetting the password lets the owner in at once.
+- **`HttpOnly` and the Content-Security-Policy** make a script in the page unlikely and less useful, not harmless: one that did run could use the session while the page is open.
+- **`docker compose` alone has no HTTPS.** `compose.https.yaml` adds it, and the [demo](deploy.md) has it from its host. A real domain was not tried.
+- **The scans know what is known:** published vulnerabilities, and secrets that look like one.
+- More: [ADR 0021](adr/0021-attempt-limits.md), [0024](adr/0024-several-companies.md) and [0025](adr/0025-ending-sessions.md), "Known limits".

@@ -99,6 +99,12 @@ to copy. Mailpit is for development: nothing leaves this computer, and it has no
 `STOCKFLOW_SMTP_PASSWORD` and `STOCKFLOW_MAIL_FROM` in `.env` (which Git ignores). Without a mail server,
 registering and asking for a new confirmation email answer 503: nobody is confirmed automatically.
 
+The same behind HTTPS, on <https://localhost> (Caddy signs the certificate itself, so the browser warns):
+
+```
+docker compose -f compose.yaml -f compose.https.yaml up --build
+```
+
 To work on the web page with live reload (Node 24):
 
 ```
@@ -197,17 +203,17 @@ The benchmarks are separate from Docker and run on the computer itself:
 | [0021](docs/adr/0021-attempt-limits.md) | Limits on sign-in attempts and emails, counted in the database |
 | [0022](docs/adr/0022-password-reset.md) | A forgotten password, and ending every session |
 | [0023](docs/adr/0023-members.md) | Changing roles and removing members, never the last admin |
+| [0024](docs/adr/0024-several-companies.md) | One person in several companies, one token for each |
+| [0025](docs/adr/0025-ending-sessions.md) | Logging out ends the token, here or on every device |
 
 Incident report: [a burst of orders froze the API](docs/incidents/0001-connection-pool-starvation.md).
 
 ## Known limits
 
-- **Emails are sent once, after the answer, by the API process itself.** If it stops in between, the email is
-  lost (the person asks again with "Resend email"). There is no queue, no retry and no handling of bounces.
-  Only Mailpit was tried; real mail would also need SPF and DKIM set up for the sending domain.
-- Emails are limited per account, client and company ([ADR 0021](docs/adr/0021-attempt-limits.md)), so only a few
-  can go to strangers. An invitation shows the company name its registrant typed (on one line, plain text).
-- An account that never confirms stays in the database until the same address registers again.
+- **Emails are sent by the API process itself, after the answer**, and tried three times within seconds. If the
+  process stops in between or the mail server is away for longer, the email is lost (the person asks again with
+  "Resend email"). Bounces are not handled. Only Mailpit was tried; real mail would also need SPF and DKIM.
+- An invitation shows the company name its registrant typed (on one line, plain text).
 - **Product search has no index.** It looks inside the name and the SKU with `ILIKE`. On the largest benchmark
   company (20,000 products) the worst case, a word that matches nothing, took about 20 ms in the database; most
   companies are far smaller ([ADR 0015](docs/adr/0015-product-search.md)). The new order form
@@ -220,12 +226,11 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
 - **Low stock means fewer than 10 pieces in one warehouse, for every product.** A product that was never received is
   not counted. Next step: a threshold per product ([ADR 0018](docs/adr/0018-dashboard.md)). The Active and Shipped
   tabs of the order list show no count, on purpose: counting them would read every order of the company.
-- **One account per browser.** The session is one cookie for every tab: signing in to another company in one tab
-  moves the others to it (each says so). The demo company switch therefore switches every tab. Logging out removes
-  the cookie but does not revoke it; the session ends after its hour, also while working. `/docs` with **Authorize**
-  in a browser also signed in to the page sends both and is refused (400): use another browser profile
-  ([ADR 0019](docs/adr/0019-session-cookie.md)).
-- Sign-in attempts are limited per IP address and account; other endpoints have no limit. More in [docs/security.md](docs/security.md).
+- **One account and one company per browser.** The session is one cookie for every tab: signing in or switching the
+  company in one tab moves the others to it (each says so). The session ends after its hour, also while working.
+  `/docs` with **Authorize** in a browser also signed in to the page sends both and is refused (400): use another
+  browser profile ([ADR 0019](docs/adr/0019-session-cookie.md)).
+- What the security measures do not cover: the end of [docs/security.md](docs/security.md).
 - A program that walks the list with the cursor can miss an order that was committed late
   ([ADR 0010](docs/adr/0010-order-list-pagination.md)).
 - **A refresh during an order with an unknown outcome can create a duplicate.** When no answer arrives, the

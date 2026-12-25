@@ -1,6 +1,7 @@
 """Protection that applies to every request, before any endpoint runs."""
 
 import os
+import time
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -44,6 +45,33 @@ class BodyLimit:
         await self.app(scope, counted, send)
 
 
+class RequestLimit:
+    """At most so many requests a minute from one address, so that one client cannot keep the API busy. Counted in the
+    memory of each process, unlike the limits on signing in: a write to the database for every request would cost more
+    than it protects. Not for the provider's webhooks, which are signed, nor for the host's health check."""
+
+    FREE = ("/ready", "/webhooks/payments")
+
+    def __init__(self, app):
+        self.app = app
+        self.minute, self.counts = 0, {}
+
+    async def __call__(self, scope, receive, send):
+        limit = int(os.environ.get("REQUESTS_PER_MINUTE", "600"))  # 0: none, for load tests
+        if scope["type"] != "http" or limit <= 0 or scope["path"] in self.FREE:
+            return await self.app(scope, receive, send)
+        now = time.time()
+        if int(now // 60) != self.minute:
+            self.minute, self.counts = int(now // 60), {}
+        client = scope["client"][0] if scope.get("client") else "unknown"
+        self.counts[client] = self.counts.get(client, 0) + 1
+        if self.counts[client] > limit:
+            wait = str(60 - int(now % 60))
+            answer = JSONResponse({"detail": "Too many requests. Try again in a minute."}, 429, {"Retry-After": wait})
+            return await answer(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
 def invalid_request(request: Request, error: RequestValidationError):
     """The default answer repeats what was sent, passwords included."""
     detail = [{key: item[key] for key in ("type", "loc", "msg")} for item in error.errors()]
@@ -69,13 +97,14 @@ def allow_frontend(app: FastAPI, origin: str):
         # With credentials a wildcard would be worse than useless: the check above refuses it.
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Expected-User"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Expected-User", "X-Expected-Company"],
         expose_headers=["Retry-After", "Idempotent-Replayed"],
     )
 
 
 def protect(app: FastAPI):
     app.add_middleware(BodyLimit)
+    app.add_middleware(RequestLimit)
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.add_exception_handler(DataError, bad_value)
     # Added last = runs first, so that refusals such as 413 are readable by the page too.

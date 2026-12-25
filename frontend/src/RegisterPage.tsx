@@ -1,15 +1,14 @@
 import { Building2, Mail, User } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { request } from "@/api";
 import { AuthLayout, Field, NEW_PASSWORD, PasswordField, SubmitButton } from "@/components/AuthLayout";
 import { DemoNote } from "@/components/DemoNote";
 import { ResendEmail } from "@/components/ResendEmail";
 import { ErrorMessage } from "./ErrorMessage";
-import { useSession } from "./session";
 
 export function RegisterPage() {
-  const { login } = useSession();
+  const navigate = useNavigate();
   const [organization, setOrganization] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -24,12 +23,12 @@ export function RegisterPage() {
     setPending(true);
     try {
       // No token comes back: the account exists, but it cannot sign in before the address is confirmed.
-      // Except in the public demo, which has no mail server: there it can sign in at once.
+      // Except in the public demo, which has no mail server: there it can sign in already.
       const { confirmed } = await request<{ confirmed: boolean }>("/auth/register", {
         method: "POST",
         body: { organization_name: organization, name, email, password },
       });
-      if (confirmed) await login(email, password);
+      if (confirmed) navigate("/", { state: { notice: "Your company is ready. Sign in.", email } });
       else setSentTo(email);
     } catch (failure) {
       setError((failure as Error).message);
