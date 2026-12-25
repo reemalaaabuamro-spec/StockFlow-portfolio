@@ -3,7 +3,6 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { request } from "@/api";
 import { AuthLayout, Field, NEW_PASSWORD, PasswordField, SubmitButton } from "@/components/AuthLayout";
-import { DemoNote } from "@/components/DemoNote";
 import { ResendEmail } from "@/components/ResendEmail";
 import { ErrorMessage } from "./ErrorMessage";
 
@@ -51,10 +50,6 @@ export function RegisterPage() {
   return (
     <AuthLayout title="Create your company" description="You become its admin and can invite your team.">
       <ErrorMessage error={error ? { message: error } : null} />
-      <DemoNote>
-        This is a public demo. No email is sent, and your company is erased when the demo restarts, often after 15 quiet
-        minutes. Use a made-up email and a password you use nowhere else.
-      </DemoNote>
       <form onSubmit={submit} className="flex flex-col gap-5">
         <Field id="organization" label="Company name" icon={Building2} autoComplete="organization" maxLength={200}
           value={organization} onChange={setOrganization} />
