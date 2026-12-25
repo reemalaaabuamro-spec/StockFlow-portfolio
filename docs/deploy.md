@@ -19,8 +19,9 @@ container makes its own on every start.
 - Free services sleep after 15 minutes without a visitor. The next visit wakes it, which takes a minute or more.
 - **Nothing is kept.** Every start begins with the same demo data. That also undoes whatever the last visitor did,
   which matters because the demo accounts and their password are public.
-- No email is sent, so making a new company and "Forgot your password?" answer that email is not set up. Inviting
-  works: the page shows the link.
+- No email is sent. A new company can therefore sign in without confirming its address (`DEMO_SKIP_CONFIRMATION`, for
+  this demo only: anyone could use an address that is not theirs). "Forgot your password?" does not work. Inviting does:
+  the page shows the link.
 
 ## Why one container
 

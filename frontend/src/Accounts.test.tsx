@@ -32,6 +32,7 @@ beforeEach(() => {
     const method = init.method ?? "GET";
     const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
     if (method !== "GET") sent.push({ method, path: pathname, body });
+    if (pathname === "/auth/register") return json({ detail: "Your company is ready. Sign in.", confirmed: true }, 202);
     if (pathname === "/auth/login") return json({ token_type: "cookie" });
     if (pathname === "/auth/forgot-password") return json({ detail: "If this address has an account, an email with a link is on its way." }, 202);
     if (pathname === "/auth/reset-password") return codeWorks ? new Response(null, { status: 204 }) : json({ detail: "expired" }, 404);
@@ -60,6 +61,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 function start(path: string) {
@@ -134,4 +136,19 @@ test("an employee sees that it failed but gets no button", async () => {
   await signIn(user);
   await screen.findByText("An admin can send it again.");
   expect(screen.queryByRole("button", { name: "Send again" })).toBeNull();
+});
+
+test("in the public demo a new company is signed in at once, and the page says what is different", async () => {
+  vi.stubEnv("VITE_LIVE_DEMO", "true");
+  const user = start("/");
+  expect((await screen.findByRole("note")).textContent).toContain("demo-pass-123");
+  await user.click(screen.getByRole("link", { name: "Create your company" }));
+  expect(screen.getByRole("note").textContent).toContain("erased");
+  await user.type(screen.getByLabelText("Company name"), "Mine");
+  await user.type(screen.getByLabelText("Your name"), "Layla");
+  await user.type(screen.getByLabelText("Email"), "me@x.example.com");
+  await user.type(screen.getByLabelText("Password"), "test-pass-123");
+  await user.click(screen.getByRole("button", { name: "Create company" }));
+  await screen.findByRole("heading", { name: "Orders" });
+  expect(sent.map((r) => r.path)).toEqual(["/auth/register", "/auth/login"]);
 });

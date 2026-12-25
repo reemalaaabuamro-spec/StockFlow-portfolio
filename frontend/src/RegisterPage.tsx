@@ -3,10 +3,13 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { request } from "@/api";
 import { AuthLayout, Field, NEW_PASSWORD, PasswordField, SubmitButton } from "@/components/AuthLayout";
+import { DemoNote } from "@/components/DemoNote";
 import { ResendEmail } from "@/components/ResendEmail";
 import { ErrorMessage } from "./ErrorMessage";
+import { useSession } from "./session";
 
 export function RegisterPage() {
+  const { login } = useSession();
   const [organization, setOrganization] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -21,8 +24,13 @@ export function RegisterPage() {
     setPending(true);
     try {
       // No token comes back: the account exists, but it cannot sign in before the address is confirmed.
-      await request("/auth/register", { method: "POST", body: { organization_name: organization, name, email, password } });
-      setSentTo(email);
+      // Except in the public demo, which has no mail server: there it can sign in at once.
+      const { confirmed } = await request<{ confirmed: boolean }>("/auth/register", {
+        method: "POST",
+        body: { organization_name: organization, name, email, password },
+      });
+      if (confirmed) await login(email, password);
+      else setSentTo(email);
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
@@ -44,6 +52,10 @@ export function RegisterPage() {
   return (
     <AuthLayout title="Create your company" description="You become its admin and can invite your team.">
       <ErrorMessage error={error ? { message: error } : null} />
+      <DemoNote>
+        This is a public demo. No email is sent, and your company is erased when the demo restarts, often after 15 quiet
+        minutes. Use a made-up email and a password you use nowhere else.
+      </DemoNote>
       <form onSubmit={submit} className="flex flex-col gap-5">
         <Field id="organization" label="Company name" icon={Building2} autoComplete="organization" maxLength={200}
           value={organization} onChange={setOrganization} />

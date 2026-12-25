@@ -12,7 +12,7 @@ LOGIN = {"email": "admin@noor.example.com", "password": "wrong-pass-123"}
 
 
 @pytest.fixture
-def site(tmp_path, monkeypatch):
+def site(client, tmp_path, monkeypatch):  # client: it empties the database
     (tmp_path / "assets").mkdir()
     (tmp_path / "index.html").write_text("<div id=root>")
     monkeypatch.setattr(demo_server, "PAGE", tmp_path)
@@ -54,3 +54,24 @@ def test_on_render_a_visitor_is_the_address_cloudflare_names(site, monkeypatch):
     monkeypatch.delenv("RENDER")  # elsewhere anyone could send that header
     assert guess(4, **{"CF-Connecting-IP": "203.0.113.3"}) == 401
     assert guess(5, **{"CF-Connecting-IP": "203.0.113.4"}) == 429
+
+
+NEW = {"organization_name": "Mine", "name": "Me", "email": "me@x.example.com", "password": "test-pass-123"}
+
+
+def test_without_a_mail_server_only_the_demo_lets_a_new_company_in_at_once(site, monkeypatch):
+    monkeypatch.delenv("MAIL_BACKEND")
+    monkeypatch.delenv("SMTP_HOST", raising=False)
+    assert site.post("/api/auth/register", json=NEW).status_code == 503
+    monkeypatch.setenv("DEMO_SKIP_CONFIRMATION", "true")
+    answer = site.post("/api/auth/register", json=NEW)
+    assert answer.status_code == 202 and answer.json()["confirmed"] is True
+    login = {"email": NEW["email"], "password": NEW["password"]}
+    assert site.post("/api/auth/login", json=login).status_code == 200
+    assert site.post("/api/auth/register", json=NEW).status_code == 409  # nobody can take it over
+
+
+def test_with_a_mail_server_the_demo_setting_does_nothing(site, monkeypatch):
+    monkeypatch.setenv("DEMO_SKIP_CONFIRMATION", "true")
+    assert site.post("/api/auth/register", json=NEW).json()["confirmed"] is False
+    assert site.post("/api/auth/login", json={"email": NEW["email"], "password": NEW["password"]}).status_code == 403
