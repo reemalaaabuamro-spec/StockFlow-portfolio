@@ -5,7 +5,7 @@ WORKDIR /page
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend .
-RUN VITE_API_URL=/api VITE_DEMO_ACCOUNTS=true npm run build
+RUN VITE_API_URL=/api VITE_DEMO_ACCOUNTS=true VITE_LIVE_DEMO=true npm run build
 
 FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1

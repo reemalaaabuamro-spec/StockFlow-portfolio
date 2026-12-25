@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { request } from "@/api";
 import { AuthLayout, Field, SubmitButton } from "@/components/AuthLayout";
+import { DemoNote } from "@/components/DemoNote";
 import { ErrorMessage } from "./ErrorMessage";
 
 /** Asks for a link to choose a new password. The answer is the same for every address, and is shown as it is. */
@@ -30,6 +31,7 @@ export function ForgotPage() {
     <AuthLayout title="Forgot your password?" description="We email you a link to choose a new one.">
       <ErrorMessage error={error ? { message: error } : null} />
       {answer && <p role="status" className="mb-4 rounded-xl bg-muted px-4 py-3">{answer}</p>}
+      <DemoNote>This is a public demo and sends no email. Use a demo account, or create a new company.</DemoNote>
       <form onSubmit={submit} className="flex flex-col gap-5">
         <Field id="email" label="Email" icon={Mail} type="email" autoComplete="username" placeholder="you@company.com"
           value={email} onChange={setEmail} />

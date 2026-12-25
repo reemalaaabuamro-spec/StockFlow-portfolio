@@ -19,7 +19,8 @@ from app.auth.security import (
 from app.db import get_db
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-CHECK_EMAIL = {"detail": "Check your email to confirm the address."}
+CHECK_EMAIL = {"detail": "Check your email to confirm the address.", "confirmed": False}
+READY = {"detail": "Your company is ready. Sign in.", "confirmed": True}  # the public demo only
 me_router = APIRouter(tags=["auth"])
 
 
@@ -60,7 +61,9 @@ def hand_out(kind: str, response: Response, token: str) -> TokenOut | CookieOut:
 @router.post("/register", status_code=202)
 def register(data: RegisterIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
     """Creates the company and its admin, who cannot sign in until the address is confirmed."""
-    require_mail()
+    skip = mail.confirmation_skipped()
+    if not skip:
+        require_mail()
     limits.count_mail(db, "register", request)
     email = data.email.lower()
     password_hash = hash_password(data.password)  # slow on purpose: before any row is locked
@@ -82,6 +85,7 @@ def register(data: RegisterIn, request: Request, background: BackgroundTasks, db
     user = User(
         email=email, name=data.name, password_hash=password_hash, confirm_code_hash=code_hash(code),
         confirm_expires_at=func.now() + VALID_FOR, confirm_sent_at=func.now(),
+        confirmed_at=func.now() if skip else None,
     )
     try:
         db.add_all([organization, user])
@@ -91,6 +95,8 @@ def register(data: RegisterIn, request: Request, background: BackgroundTasks, db
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "Email already registered")
+    if skip:
+        return READY
     background.add_task(mail.send_safely, confirmation_message(email, code))
     return CHECK_EMAIL
 

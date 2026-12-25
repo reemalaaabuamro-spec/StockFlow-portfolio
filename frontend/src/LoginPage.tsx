@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router";
 import { ApiError } from "@/api";
 import { AuthLayout, Field, PasswordField, SubmitButton } from "@/components/AuthLayout";
+import { DemoNote } from "@/components/DemoNote";
 import { ResendEmail } from "@/components/ResendEmail";
 import { ErrorMessage } from "./ErrorMessage";
 import { useSession } from "./session";
@@ -38,6 +39,9 @@ export function LoginPage() {
       {(notice ?? arrived) && <p className="mb-4 rounded-xl bg-[#fdf0d0] px-4 py-3 text-[#7c5008]">{notice ?? arrived}</p>}
       <ErrorMessage error={error ? { message: error } : null} />
       {unconfirmed && <div className="mb-5"><ResendEmail email={email} /></div>}
+      <DemoNote>
+        This is a public demo. Sign in as <strong>admin@noor.example.com</strong> with <strong>demo-pass-123</strong>.
+      </DemoNote>
       <form onSubmit={submit} className="flex flex-col gap-5">
         <Field id="email" label="Email" icon={Mail} type="email" autoComplete="username" placeholder="you@company.com"
           value={email} onChange={setEmail} />

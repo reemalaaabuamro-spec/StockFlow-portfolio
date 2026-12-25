@@ -31,6 +31,12 @@ def configured() -> bool:
     return os.environ.get("MAIL_BACKEND") == "memory" or bool(os.environ.get("SMTP_HOST"))
 
 
+def confirmation_skipped() -> bool:
+    """Only the public demo sets this: it has no mail server, and keeps nothing (scripts/demo_server.py). Anyone can then
+    use an address that is not theirs, so a real installation never sets it; with a mail server it does nothing."""
+    return os.environ.get("DEMO_SKIP_CONFIRMATION") == "true" and not configured()
+
+
 def web_address() -> str:
     return os.environ["FRONTEND_ORIGIN"].rstrip("/")
 

@@ -33,6 +33,7 @@ def configure():
         PAYMENT_PROVIDER_URL="http://127.0.0.1:8100",
         SHIPPING_PROVIDER_URL="http://127.0.0.1:8100",
         IMPORT_DIR=str(DATA / "imports"),
+        DEMO_SKIP_CONFIRMATION="true",  # no mail server here, and visitors should be able to make a company
         # Render tells a service its own address.
         FRONTEND_ORIGIN=os.environ.get("RENDER_EXTERNAL_URL", f"http://127.0.0.1:{PORT}"),
     )
