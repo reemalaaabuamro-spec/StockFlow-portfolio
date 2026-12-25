@@ -54,6 +54,20 @@ def confirmation_message(email: str, code: str) -> mail.Message:
     )
 
 
+def already_registered_message(email: str) -> mail.Message:
+    return mail.Message(
+        to=email,
+        subject="You already have a StockFlow account",
+        body=(
+            "Someone, perhaps you, tried to register this address again. You have an account already:\n\n"
+            f"Sign in: {mail.web_address()}/\n"
+            f"Forgot your password: {mail.web_address()}/forgot\n\n"
+            "Once signed in you can make another company from the menu with the company's name. "
+            "If this was not you, ignore this email: nothing has changed.\n"
+        ),
+    )
+
+
 class ConfirmIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

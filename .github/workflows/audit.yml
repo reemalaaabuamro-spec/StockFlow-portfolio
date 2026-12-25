@@ -1,0 +1,25 @@
+# Known vulnerabilities in what we depend on. Every Monday, because they are found in old versions too, and when the
+# versions change. Not on every push: a report published overnight should not stop an unrelated change.
+name: Dependencies
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  push:
+    paths: [requirements.txt, frontend/package-lock.json, .github/workflows/audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit==2.10.1
+      - run: pip-audit --requirement requirements.txt  # also what these packages need themselves
+      - if: always()
+        run: npm audit --audit-level=high
+        working-directory: frontend

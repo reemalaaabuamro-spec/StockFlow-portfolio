@@ -15,6 +15,10 @@ export function stubApi(handler: Handler, { signedIn = null as string | null } =
       account = null;
       return new Response(null, { status: 204 });
     }
+    if (pathname === "/auth/logout-everywhere") {
+      account = null;
+      return new Response(null, { status: 204 });
+    }
     if (pathname === "/me" && account === null) return new Response(JSON.stringify({ detail: "Invalid or missing token" }), { status: 401 });
     const response = await handler(url, init, account);
     if ((pathname === "/auth/login" || pathname === "/invitations/accept") && response.ok) {

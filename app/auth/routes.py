@@ -1,26 +1,29 @@
+from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import mail
 from app.auth import limits
 from app.auth.confirmation import (
-    RESEND_AFTER, VALID_FOR, confirmation_message, new_code, require_mail,
+    RESEND_AFTER, VALID_FOR, already_registered_message, confirmation_message, new_code, require_mail,
 )
 from app.auth.models import Membership, Organization, User
 from app.auth.security import (
-    NO_ACCOUNT_HASH, PersonName, SESSION_COOKIE, check_password, clear_session_cookie, code_hash, create_token, from_our_page,
-    hash_password, session_kind, session_owner, set_session_cookie,
+    NO_ACCOUNT_HASH, PersonName, SESSION_COOKIE, bearer, check_password, clear_session_cookie, code_hash, create_token,
+    end_token, from_our_page,    current_membership, hash_password, session_kind, session_owner, set_session_cookie,
 )
 from app.db import get_db
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 CHECK_EMAIL = {"detail": "Check your email to confirm the address.", "confirmed": False}
 READY = {"detail": "Your company is ready. Sign in.", "confirmed": True}  # the public demo only
+KEEP_UNCONFIRMED = timedelta(days=7)  # after the link has expired
 me_router = APIRouter(tags=["auth"])
 
 
@@ -65,6 +68,7 @@ def register(data: RegisterIn, request: Request, background: BackgroundTasks, db
     if not skip:
         require_mail()
     limits.count_mail(db, "register", request)
+    forget_old_unconfirmed(db)
     email = data.email.lower()
     password_hash = hash_password(data.password)  # slow on purpose: before any row is locked
     code = new_code()
@@ -75,7 +79,14 @@ def register(data: RegisterIn, request: Request, background: BackgroundTasks, db
     ).first()
     if existing is not None:
         if existing.User.confirmed_at is not None:
-            raise HTTPException(409, "Email already registered")
+            if skip:  # the demo cannot send the email below
+                raise HTTPException(409, "Email already registered")
+            # The answer must not say that the address has an account. Its owner is told, at most once a minute.
+            if not existing.recent:
+                existing.User.confirm_sent_at = func.now()
+                db.commit()
+                background.add_task(mail.send_safely, already_registered_message(email))
+            return CHECK_EMAIL
         if existing.recent:
             return CHECK_EMAIL  # mailed a moment ago: nothing changes, nothing is sent
         # Waiting for confirmation, so nobody has used it: the new request replaces it. Otherwise anyone
@@ -92,9 +103,11 @@ def register(data: RegisterIn, request: Request, background: BackgroundTasks, db
         db.flush()  # assigns the IDs, still inside the same transaction
         db.add(Membership(organization_id=organization.id, user_id=user.id, role="admin"))
         db.commit()
-    except IntegrityError:
+    except IntegrityError:  # registered at this very moment by another request, which has sent the email
         db.rollback()
-        raise HTTPException(409, "Email already registered")
+        if skip:
+            raise HTTPException(409, "Email already registered")
+        return CHECK_EMAIL
     if skip:
         return READY
     background.add_task(mail.send_safely, confirmation_message(email, code))
@@ -109,6 +122,19 @@ def forget_unconfirmed(db: Session, user: User) -> None:
     db.execute(delete(Organization).where(Organization.id.in_(mine)))
     db.execute(delete(User).where(User.id == user.id))
     db.flush()
+
+
+def forget_old_unconfirmed(db: Session) -> None:
+    """Accounts whose link ended a week ago, a few at a time: whoever registers pays for a little cleaning."""
+    old = db.scalars(
+        select(User)
+        .where(User.confirmed_at.is_(None), User.confirm_expires_at < func.now() - KEEP_UNCONFIRMED)
+        .limit(10)
+        .with_for_update(skip_locked=True)
+    ).all()
+    for user in old:
+        forget_unconfirmed(db, user)
+    db.commit()
 
 
 @router.post("/login", response_model=TokenOut | CookieOut)
@@ -129,7 +155,7 @@ def login(data: LoginIn, request: Request, response: Response, db: Session = Dep
     membership = db.scalar(
         select(Membership)
         .where(Membership.user_id == user.id)
-        .order_by(Membership.organization_id)
+        .order_by(Membership.chosen_at.desc().nulls_last(), Membership.organization_id)  # where they were last
         .limit(1)
     )
     if membership is None:
@@ -138,11 +164,28 @@ def login(data: LoginIn, request: Request, response: Response, db: Session = Dep
 
 
 @router.post("/logout", status_code=204)
-def logout(request: Request, response: Response):
-    """Ends the session of this browser: only the server can remove an HttpOnly cookie. The token itself stays valid
-    until it expires (at most an hour), as a Bearer token always did: a known limit (ADR 0019)."""
+def logout(
+    request: Request,
+    response: Response,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+):
+    """Removes the cookie and ends the token, so a copy of it stops working too (ADR 0025)."""
     if SESSION_COOKIE in request.cookies and not from_our_page(request):
         raise HTTPException(403, "This request did not come from the StockFlow page")
+    clear_session_cookie(response)
+    for token in {request.cookies.get(SESSION_COOKIE), credentials.credentials if credentials else None} - {None}:
+        end_token(db, token)
+
+
+@router.post("/logout-everywhere", status_code=204)
+def logout_everywhere(
+    response: Response, membership: Membership = Depends(current_membership), db: Session = Depends(get_db)
+):
+    """Ends every session of this person, on every device and in every company."""
+    db.execute(
+        update(Membership).where(Membership.user_id == membership.user_id).values(token_version=Membership.token_version + 1))
+    db.commit()
     clear_session_cookie(response)
 
 
@@ -152,10 +195,17 @@ def me(membership: Membership = Depends(session_owner), db: Session = Depends(ge
     every endpoint checks it again."""
     organization = db.get(Organization, membership.organization_id)
     user = db.get(User, membership.user_id)
+    companies = db.execute(
+        select(Organization.id, Organization.name, Membership.role)
+        .join(Membership, Membership.organization_id == Organization.id)
+        .where(Membership.user_id == user.id)
+        .order_by(Organization.id)
+    )
     return {
         "id": user.id,
         "email": user.email,
         "name": user.name,
         "role": membership.role,
         "organization": {"id": organization.id, "name": organization.name},
+        "companies": [dict(row._mapping) for row in companies],  # all of this person's, for the switch
     }

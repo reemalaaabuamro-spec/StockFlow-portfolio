@@ -22,7 +22,10 @@ from pathlib import Path
 DATA = Path(os.environ.get("DEMO_DATA", "/demo"))
 PAGE = Path(os.environ.get("DEMO_PAGE", "/app/page"))
 PORT = int(os.environ.get("PORT", "8000"))
-HEADERS = {"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
+HEADERS = {"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+           # As in frontend/nginx.conf, where the reasons are. The API is on the same address here.
+           "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; font-src 'self' data:; "
+           "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"}
 
 
 def configure():

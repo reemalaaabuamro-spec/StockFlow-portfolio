@@ -67,12 +67,14 @@ def test_someone_removed_loses_access_at_once_and_their_orders_stay(client, team
 
     assert client.delete(f"/members/{id_of(client, sami)}", headers=admin).status_code == 204
 
+    with Session(engine) as db:
+        assert list(db.execute(select(AuditLog.action, AuditLog.note))) == [("member.removed", "was employee")]
     assert client.get("/me", headers=sami).status_code == 401
     assert client.post("/auth/login", json={"email": "sami@noor.example.com", "password": PASSWORD}).status_code == 401
     assert client.get(f"/orders/{order['id']}", headers=admin).status_code == 200
 
 
-def test_someone_removed_can_join_again_but_the_old_session_stays_ended(client, register, team):
+def test_someone_removed_can_join_again_but_the_old_session_stays_ended(client, team):
     admin, sami = team
     client.delete(f"/members/{id_of(client, sami)}", headers=admin)
 
@@ -81,11 +83,9 @@ def test_someone_removed_can_join_again_but_the_old_session_stays_ended(client, 
     assert client.get("/me", headers=again).json()["role"] == "manager"
     assert client.get("/me", headers=sami).status_code == 401
     assert client.post("/auth/login", json={"email": "sami@noor.example.com", "password": "another-pass-1"}).status_code == 200
-    quds = register("Quds", "admin@quds.example.com")
-    assert client.post("/invitations", json={"email": "sami@noor.example.com", "role": "admin"}, headers=quds).status_code == 409
 
 
-def test_two_companies_inviting_someone_removed_get_them_once(client, register, team):
+def test_two_companies_inviting_someone_removed_both_get_them(client, register, team):
     admin, sami = team
     quds = register("Quds", "admin@quds.example.com")
     client.delete(f"/members/{id_of(client, sami)}", headers=admin)
@@ -93,7 +93,11 @@ def test_two_companies_inviting_someone_removed_get_them_once(client, register, 
     codes = [client.post("/invitations", json={"email": email, "role": "employee"}, headers=h).json()["code"] for h in (admin, quds)]
     accept = lambda code: client.post("/invitations/accept", json={"code": code, "name": "S", "email": email, "password": PASSWORD}).status_code  # noqa: E731
     with ThreadPoolExecutor(2) as pool:
-        assert sorted(pool.map(accept, codes)) == [201, 409]
+        answers = list(pool.map(accept, codes))
+    # The second may find that the account changed while its password was hashed. Its invitation is then still open.
+    assert 201 in answers and set(answers) <= {201, 409}
+    if 409 in answers:
+        assert accept(codes[answers.index(409)]) == 201
 
 
 def test_admins_removing_each_other_at_once_leave_one(client, team):
@@ -105,3 +109,17 @@ def test_admins_removing_each_other_at_once_leave_one(client, team):
     assert codes[0] == 204 and codes[1] in (401, 403)
     with engine.connect() as db:
         assert db.scalar(text("SELECT count(*) FROM memberships WHERE role = 'admin'")) == 1
+
+
+def test_leaving_waits_for_a_change_that_makes_one_the_last_admin(client, team):
+    """The same race with the order fixed: the other admin is losing the role while this one leaves."""
+    admin, sami = team
+    client.put(f"/members/{id_of(client, sami)}", json={"role": "admin"}, headers=admin)
+    me, other = id_of(client, admin), id_of(client, sami)
+    with ThreadPoolExecutor(1) as pool, engine.connect() as db:
+        db.execute(text("UPDATE memberships SET role = 'employee' WHERE user_id = :id"), {"id": other})
+        leaving = pool.submit(client.delete, f"/members/{me}", headers=admin)
+        with pytest.raises(TimeoutError):
+            leaving.result(1)  # it waits for the lock
+        db.commit()
+        assert leaving.result(10).status_code == 409

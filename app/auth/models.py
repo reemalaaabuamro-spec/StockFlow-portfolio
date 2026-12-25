@@ -43,6 +43,16 @@ class Membership(Base):
     role: Mapped[str] = mapped_column(String(20))
     # A token names the version it was made for; raising this ends every token given out so far (ADR 0022).
     token_version: Mapped[int] = mapped_column(default=0, server_default="0")
+    chosen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # sign-in enters the latest
+
+
+class EndedToken(Base):
+    """A token someone logged out of. The row is needed only until the token expires."""
+
+    __tablename__ = "ended_tokens"
+
+    jti: Mapped[str] = mapped_column(String(32), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class AttemptCount(Base):

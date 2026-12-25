@@ -1,0 +1,39 @@
+# The same as compose.yaml, but behind HTTPS, on one address: https://localhost (page) and /api (API).
+#   docker compose -f compose.yaml -f compose.https.yaml up --build
+# Locally Caddy signs the certificate itself, so the browser warns. For a real domain set STOCKFLOW_DOMAIN and
+# STOCKFLOW_HTTPS_BIND=0.0.0.0: Caddy then gets and renews a real certificate. Also set SEED_DEMO=false there.
+services:
+  https:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    environment:
+      STOCKFLOW_DOMAIN: ${STOCKFLOW_DOMAIN:-localhost}
+    ports:
+      - "${STOCKFLOW_HTTPS_BIND:-127.0.0.1}:80:80"  # only sends the browser on to HTTPS
+      - "${STOCKFLOW_HTTPS_BIND:-127.0.0.1}:443:443"
+    volumes:
+      - ./deploy/https/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data  # the certificates
+    depends_on:
+      api: {condition: service_healthy}
+      web: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 3s
+      retries: 30
+
+  api:
+    # Only Caddy reaches the API now (no published port), so the visitor's address it passes on can be trusted.
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--forwarded-allow-ips", "*"]
+    ports: !reset []
+    environment:
+      FRONTEND_ORIGIN: https://${STOCKFLOW_DOMAIN:-localhost}
+
+  web:
+    build:
+      args:
+        VITE_API_URL: /api
+    ports: !reset []
+
+volumes:
+  caddy:

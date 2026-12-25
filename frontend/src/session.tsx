@@ -8,7 +8,12 @@ export interface Me {
   name: string;
   role: "admin" | "manager" | "employee";
   organization: { id: number; name: string };
+  /** Every company this person is in, the present one included. */
+  companies?: { id: number; name: string; role: "admin" | "manager" | "employee" }[];
 }
+
+/** One person in one company: what a screen shows, and what must not change under it. */
+const accountOf = (me: Me | null | undefined) => (me ? `${me.id}:${me.organization.id}` : undefined);
 
 /** The session itself is an HttpOnly cookie that this code cannot read (ADR 0019): only whose it is lives here. */
 interface Session {
@@ -24,11 +29,12 @@ interface SessionContext {
   login(email: string, password: string): Promise<void>;
   /** Signs in with whatever sets the cookie: login, accepting an invitation. */
   authenticate(path: string, body: object): Promise<void>;
+  switchCompany(id: number): Promise<void>;
   logout(notice?: string): void;
   /** Ends the session only if this account is still the current one. */
-  expire(userId: number | undefined): void;
+  expire(account: string | undefined): void;
   /** Another tab signed this browser in as someone else: show that account instead, from an empty cache. */
-  follow(userId: number | undefined): void;
+  follow(account: string | undefined): void;
 }
 
 const Context = createContext<SessionContext | null>(null);
@@ -46,13 +52,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const attempt = useRef(0); // only the latest restore, login or logout may set the session
-  const currentUser = useRef<number | undefined>(undefined); // one for all screens, also unmounted ones
+  const current = useRef<string | undefined>(undefined); // one for all screens, also unmounted ones
   // The last logout, until the API has removed the cookie. A login waits for it: if the logout's answer came after the
   // login's, it would remove the new cookie.
   const leaving = useRef<Promise<unknown>>(Promise.resolve());
 
   const show = useCallback((me: Me | null) => {
-    currentUser.current = me?.id;
+    current.current = accountOf(me);
     setSession(me ? { me } : null);
   }, []);
 
@@ -80,7 +86,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const authenticate = useCallback(
-    async (path: string, body: object) => {
+    async (path: string, body: object, as?: Me) => {
       const mine = ++attempt.current;
       setBusy(true);
       setNotice(null);
@@ -89,7 +95,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       forgetEverything(queryClient);
       try {
         await leaving.current;
-        await request(path, { method: "POST", body });
+        await request(path, { method: "POST", body, asUser: as?.id, asCompany: as?.organization.id });
         const me = await request<Me>("/me");
         if (mine !== attempt.current) return;
         show(me);
@@ -105,17 +111,36 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [authenticate],
   );
 
+  const switchCompany = useCallback(
+    async (id: number) => {
+      if (!session) return;
+      try {
+        await authenticate("/auth/switch", { company_id: id }, session.me);
+      } catch (failure) {
+        // Refused (removed from it a moment ago), but still signed in where one was: go back there.
+        const mine = ++attempt.current;
+        const me = await request<Me>("/me").catch(() => null);
+        if (mine === attempt.current) {
+          show(me);
+          setBusy(false);
+        }
+        throw failure;
+      }
+    },
+    [authenticate, session, show],
+  );
+
   const expire = useCallback(
-    (userId: number | undefined) => {
+    (account: string | undefined) => {
       // A late 401 of an earlier account must not sign out the present one.
-      if (userId !== undefined && userId === currentUser.current) logout("Your session ended. Sign in again.");
+      if (account !== undefined && account === current.current) logout("Your session ended. Sign in again.");
     },
     [logout],
   );
 
   const follow = useCallback(
-    (userId: number | undefined) => {
-      if (userId === undefined || userId !== currentUser.current) return; // already followed
+    (account: string | undefined) => {
+      if (account === undefined || account !== current.current) return; // already followed
       const mine = ++attempt.current;
       setBusy(true); // keeps the layout, as when switching accounts, instead of flashing the login page
       show(null);
@@ -124,7 +149,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         .then((me) => {
           if (mine !== attempt.current) return;
           show(me);
-          setNotice(`This browser was signed in as ${me.email} in another tab, so this tab shows that account now.`);
+          setNotice(`This browser was signed in as ${me.email} (${me.organization.name}) in another tab, so this tab shows that account now.`);
         })
         .catch(() => mine === attempt.current && setNotice("Your session ended. Sign in again."))
         .finally(() => mine === attempt.current && setBusy(false));
@@ -133,7 +158,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <Context.Provider value={{ session, restoring, busy, notice, login, authenticate, logout, expire, follow }}>
+    <Context.Provider value={{ session, restoring, busy, notice, login, authenticate, switchCompany, logout, expire, follow }}>
       {children}
     </Context.Provider>
   );
@@ -148,18 +173,20 @@ export function useSession() {
 /** Requests of the signed-in account. A 401 ends the session and leads back to the login page. */
 export function useApi() {
   const { session, expire, follow } = useSession();
-  const userId = session?.me.id;
+  const user = session?.me.id;
+  const company = session?.me.organization.id;
+  const account = accountOf(session?.me);
   return useCallback(
     async <T,>(path: string, options: RequestOptions = {}): Promise<T> => {
       try {
-        return await request<T>(path, { ...options, asUser: userId });
+        return await request<T>(path, { ...options, asUser: user, asCompany: company });
       } catch (error) {
-        if (error instanceof ApiError && error.status === 401) expire(userId);
-        if (error instanceof ApiError && error.accountChanged) follow(userId);
+        if (error instanceof ApiError && error.status === 401) expire(account);
+        if (error instanceof ApiError && error.accountChanged) follow(account);
         throw error;
       }
     },
-    [userId, expire, follow],
+    [user, company, account, expire, follow],
   );
 }
 

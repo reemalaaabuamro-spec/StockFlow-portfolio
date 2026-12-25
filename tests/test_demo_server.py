@@ -25,6 +25,7 @@ def test_the_page_and_the_api_share_one_address(site):
         answer = site.get(path)
         assert answer.status_code == 200 and "id=root" in answer.text
         assert answer.headers["x-frame-options"] == "DENY"
+        assert "default-src 'self'" in answer.headers["content-security-policy"]
     assert site.get("/assets/gone.js").status_code == 404
     assert site.get("/api/orders").status_code == 401
     assert site.get("/api/docs").text.count("/api/openapi.json")

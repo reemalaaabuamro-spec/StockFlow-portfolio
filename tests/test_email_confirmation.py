@@ -208,11 +208,32 @@ def test_a_confirmed_address_cannot_be_registered_again(client, register, mailbo
     register("Acme", EMAIL)
     before = (count("users"), count("organizations"))
     mailbox.clear()
+    sql("UPDATE users SET confirm_sent_at = now() - interval '2 minutes'")
 
-    assert sign_up(client, name="Other", password="other-pass-123").status_code == 409
+    known = [sign_up(client, name="Other", password="other-pass-123") for _ in range(2)]
+    new = client.post("/auth/register", json={
+        "organization_name": "New", "name": "New", "email": "new@x.example.com", "password": "other-pass-123"})
 
-    assert (count("users"), count("organizations")) == before and mailbox == []
+    # The same answer as for a new address, and only the owner learns of it, once a minute.
+    assert {(a.status_code, a.text) for a in known} == {(new.status_code, new.text)} == {(202, new.text)}
+    [message] = mails_to(mailbox)
+    assert "already" in message.subject and "code=" not in message.body
+    assert (count("users"), count("organizations")) == (before[0] + 1, before[1] + 1)  # the new one only
     assert login(client).status_code == 200
+
+
+def test_accounts_nobody_confirmed_are_thrown_away_after_a_while(client, register):
+    register("Acme", "kept@acme.example.com")
+    for i, expired in enumerate(("8 days", "6 days")):
+        client.post("/auth/register", json={
+            "organization_name": f"Old {i}", "name": "X", "email": f"old{i}@x.example.com", "password": "other-pass-123"})
+        sql(f"UPDATE users SET confirm_expires_at = now() - interval '{expired}' WHERE email = 'old{i}@x.example.com'")
+    sql("UPDATE users SET confirm_expires_at = now() - interval '1 year' WHERE confirmed_at IS NOT NULL")
+
+    sign_up(client)
+
+    assert {e for (e,) in sql("SELECT email FROM users")} == {"kept@acme.example.com", "old1@x.example.com", EMAIL}
+    assert ("Old 0",) not in sql("SELECT name FROM organizations")
 
 
 def test_without_a_mail_server_nothing_is_created_and_nobody_is_confirmed(client, monkeypatch):

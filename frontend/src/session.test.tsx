@@ -228,7 +228,7 @@ test("a tab showing an account that another tab replaced follows the new one, fr
   await act(() => client.refetchQueries());
 
   await screen.findByText("quds-warehouse");
-  expect(screen.getByText(/signed in as admin@quds in another tab/)).toBeTruthy();
+  expect(screen.getByText(/signed in as admin@quds \(.*\) in another tab/)).toBeTruthy();
   expect(session.session?.me.organization.name).toBe("quds");
   expect(cached()).not.toContain("noor");
   expect(shown.filter((s) => s.startsWith("quds:") && s.includes("noor"))).toEqual([]);
