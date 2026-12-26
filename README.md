@@ -1,12 +1,16 @@
 # StockFlow
 
+[![CI](https://github.com/reemalaaabuamro-spec/StockFlow-portfolio/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/reemalaaabuamro-spec/StockFlow-portfolio/actions/workflows/ci.yml)
+[![Dependencies](https://github.com/reemalaaabuamro-spec/StockFlow-portfolio/actions/workflows/audit.yml/badge.svg?branch=master)](https://github.com/reemalaaabuamro-spec/StockFlow-portfolio/actions/workflows/audit.yml)
+
 A web application that lets several companies, each seeing only its own data, run their catalog and warehouses,
 take orders, load product files, and pay and ship through simulated providers. A learning and portfolio
 project: the point is to stay correct when requests collide, processes die and data grows, and to show
 the evidence.
 
-**[Live demo](https://stockflow-demo-zkta.onrender.com)**: sign in as `admin@noor.example.com` with `demo-pass-123`.
-It sleeps when nobody visits, so the first page can take a minute; its data starts again each time it wakes.
+**[Live demo](https://stockflow-demo-zkta.onrender.com)**: sign in as `admin@noor.example.com` with `demo-pass-123`,
+or create a company of your own (no email is sent there, so it works at once). The demo sleeps when nobody visits:
+the first page can take a minute, and everything entered is erased when it starts again.
 
 **Stack:** Python, FastAPI, PostgreSQL, SQLAlchemy, Alembic, pytest, Locust, Docker Compose, GitHub
 Actions. A modular monolith with one database; queues are tables in it. A web page in React and
@@ -19,6 +23,15 @@ TypeScript (Vite, TanStack Query, Tailwind CSS) uses the same API as any other c
 | ![An order and the steps it went through](docs/images/order.png) | ![A payment conflict waiting for an admin's decision](docs/images/conflict.png) |
 | ![The stock of a warehouse](docs/images/stock.png) | ![The members of a company and their roles](docs/images/team.png) |
 
+## What it does
+
+- **Orders:** choose products, pay, ship and notify the customer; each order shows the steps it went through.
+- **Stock:** several warehouses, receiving goods, the history of every change, a low stock count.
+- **Catalog:** products with search, suppliers, and CSV import with progress and a file of the rejected rows.
+- **Payment conflicts:** when the provider contradicts itself, an admin decides to continue or cancel the order.
+- **Team:** admin, manager and employee roles; invitations; changing a role or removing a member.
+- **Accounts:** confirmed email addresses, password reset, several companies per person, logging out on every device.
+
 ## What it guarantees, and where to see it
 
 - 100 simultaneous orders for 10 units sell exactly 10.
@@ -27,6 +40,7 @@ TypeScript (Vite, TanStack Query, Tailwind CSS) uses the same API as any other c
   A contradiction from a provider goes to a person instead of moving stock.
 - An interrupted CSV import resumes without duplicates.
 - One company cannot read or change another's data; [every endpoint is checked](docs/security.md).
+- Logging out, removing a member or resetting a password ends the session itself, not only the cookie.
 
 ## Architecture
 
@@ -76,7 +90,8 @@ erDiagram
 ```
 
 Also: `import_seen_skus` (duplicates within one import), `webhook_events` (replays), `payment_circuit`
-(pause while a provider is down).
+(pause while a provider is down), `attempt_counts` (limits on sign-in and emails), `ended_tokens` (sessions
+someone logged out of).
 
 ## Try it locally
 
@@ -88,7 +103,8 @@ docker compose up
 
 Open the web page at **http://127.0.0.1:5173** (not `localhost`: the API allows exactly this origin) and sign
 in with one of the demo accounts in the table below. With the demo data, the top bar can switch between the
-two companies, to show that each sees only its own data.
+two companies, to show that each sees only its own data. (**Companies** next to it is for one person who works in
+several.)
 
 You can also create your own company from the login page. A new account must confirm its email address
 before it can sign in, and the application sends its emails to **Mailpit**, a small mail server that only
@@ -151,8 +167,16 @@ docker compose run --rm tests
 ```
 
 Concurrency, recovery after killed workers, provider failures, access for every endpoint, hostile
-input, secrets. The tests use their own database (`stockflow_test`) and erase it. CI runs them on every
-push, and also starts the whole stack and places an order.
+input, secrets. The tests use their own database (`stockflow_test`) and erase it. At the end of 2026 there are 467
+for the backend and 103 for the web page (`npm test`).
+
+On every push, [CI](.github/workflows/ci.yml) runs both, starts the whole stack and places an order, restores a
+backup into an empty installation, repeats the start behind HTTPS, runs the demo image with the memory of a free host,
+and scans the whole Git history for secrets. Dependencies are checked for known vulnerabilities every week. The
+[demo](docs/deploy.md) is updated from `master` when these checks pass.
+
+110 protections were removed on purpose, one at a time, to see that a test fails
+([how it went](docs/security.md)).
 
 ## Performance
 

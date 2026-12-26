@@ -22,6 +22,7 @@ container makes its own on every start.
 - No email is sent. A new company can therefore sign in without confirming its address (`DEMO_SKIP_CONFIRMATION`, for
   this demo only: anyone could use an address that is not theirs). "Forgot your password?" does not work. Inviting does:
   the page shows the link.
+- The registration page does not say that companies are erased; the README does.
 
 ## Why one container
 
