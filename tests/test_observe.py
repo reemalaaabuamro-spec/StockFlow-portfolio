@@ -1,7 +1,9 @@
 """One id from the request to the workers' logs, one JSON object per line, and the numbers (ADR 0026)."""
 
+import ast
 import json
 import logging
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -139,3 +141,15 @@ def test_an_import_is_followed_into_its_worker(client, register, tmp_path, monke
     assert client.post("/imports", files=file, headers=headers).status_code == 202
     imports.run_pending()
     assert any(line.get("request_id") == "import-me-1" and line["logger"] == "stockflow.imports" for line in lines)
+
+
+def test_no_endpoint_runs_on_the_event_loop():
+    """Our database calls block. In an async def endpoint one of them would stop every other request
+    (docs/perf/async-vs-sync.md). Only the webhook's body, which has to be awaited, is read on the loop."""
+    found = [
+        f"{path.as_posix()}: {node.name}"
+        for path in Path("app").rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.AsyncFunctionDef) and node.name != "__call__"
+    ]
+    assert sorted(found) == ["app/guards.py: counted", "app/observe.py: answer", "app/payments/routes.py: raw_body"]

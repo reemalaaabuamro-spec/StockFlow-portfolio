@@ -187,3 +187,26 @@ def test_admin_resolve_during_an_outage_changes_nothing(fake, shop, client, monk
 
     assert response.status_code == 503
     assert (shop.status(order_id), releases()) == ("payment_review", 0)
+
+
+def test_an_outage_longer_than_the_deadline_keeps_the_stock_until_the_provider_confirms(fake, shop, client, monkeypatch):
+    """Nothing is given back on the clock alone (ADR 0027): first the provider must confirm that the charge is void."""
+    configure(monkeypatch)
+    for i in range(3):
+        assert post(client, shop, f"order-{i}").status_code == 201
+    fake.control(charge="503", status="503", void="503")
+    service.run_pending()
+    change_attempts(created_at=func.now() - text("interval '3 hours'"))  # the deadline is 30 minutes
+    for _ in range(3):
+        pause_over()
+        make_due()
+        service.run_pending()
+    assert order_statuses() == ["payment_pending"] * 3 and stock() == 7 and releases() == 0
+
+    fake.control(charge=None, status=None, void=None)
+    for _ in range(4):
+        pause_over()
+        make_due()
+        service.run_pending()
+    assert order_statuses() == ["payment_failed"] * 3 and stock() == 10
+    assert releases() == 3 and fake.charged() in ({}, [], 0)  # once each, and nobody paid
