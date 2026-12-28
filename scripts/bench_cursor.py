@@ -6,7 +6,6 @@ Starts both versions of the application on <name>_bench and alternates between t
 that they return the same orders. Writes docs/perf/cursor-vs-offset.md.
 """
 
-import os
 import socket
 import subprocess
 import sys
@@ -15,12 +14,16 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from scripts.bench_single import (  # also points DATABASE_URL at the bench database
-    cursor_after, explain, headers_for, percentile, statements_of,
-)
-
 import httpx
 import psutil
+
+from scripts.bench_single import (  # also points DATABASE_URL at the bench database
+    cursor_after,
+    explain,
+    headers_for,
+    percentile,
+    statements_of,
+)
 
 OLD = "1c2c205"  # the last commit with offset pagination
 ORDER = ["offset", "cursor", "cursor", "offset", "offset", "cursor"]

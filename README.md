@@ -149,7 +149,8 @@ to `shipped`. Other tokens make the fake provider misbehave: `tok_decline`, `tok
 |---|---|
 | start in the background | `docker compose up --detach --wait` |
 | end-to-end check | `python scripts/smoke.py` (needs `httpx`) |
-| logs | `docker compose logs -f api payment-worker` |
+| logs, one JSON object per line | `docker compose logs -f api payment-worker` |
+| everything about one request | `docker compose logs --no-log-prefix \| grep <request id>` ([how](docs/adr/0026-observability.md)) |
 | stop, keep the data | `docker compose down` |
 | reset everything, data and secrets | `docker compose down --volumes` |
 
@@ -167,15 +168,15 @@ docker compose run --rm tests
 ```
 
 Concurrency, recovery after killed workers, provider failures, access for every endpoint, hostile
-input, secrets. The tests use their own database (`stockflow_test`) and erase it. At the end of 2026 there are 467
+input, secrets. The tests use their own database (`stockflow_test`) and erase it. At the end of 2026 there are 479
 for the backend and 103 for the web page (`npm test`).
 
-On every push, [CI](.github/workflows/ci.yml) runs both, starts the whole stack and places an order, restores a
+On every push, [CI](.github/workflows/ci.yml) checks the code with Ruff and Oxlint, runs both, starts the whole stack and places an order, restores a
 backup into an empty installation, repeats the start behind HTTPS, runs the demo image with the memory of a free host,
 and scans the whole Git history for secrets. Dependencies are checked for known vulnerabilities every week. The
 [demo](docs/deploy.md) is updated from `master` when these checks pass.
 
-110 protections were removed on purpose, one at a time, to see that a test fails
+123 protections were removed on purpose, one at a time, to see that a test fails
 ([how it went](docs/security.md)).
 
 ## Performance
@@ -229,6 +230,7 @@ The benchmarks are separate from Docker and run on the computer itself:
 | [0023](docs/adr/0023-members.md) | Changing roles and removing members, never the last admin |
 | [0024](docs/adr/0024-several-companies.md) | One person in several companies, one token for each |
 | [0025](docs/adr/0025-ending-sessions.md) | Logging out ends the token, here or on every device |
+| [0026](docs/adr/0026-observability.md) | Following one request through the workers, JSON logs, metrics |
 
 Incident report: [a burst of orders froze the API](docs/incidents/0001-connection-pool-starvation.md).
 

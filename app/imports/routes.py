@@ -12,8 +12,8 @@ from app.auth.models import Membership
 from app.auth.security import current_membership, require_role
 from app.db import engine, get_db
 from app.imports import service
-from app.imports.spreadsheet import escape
 from app.imports.models import ImportJob, ImportRowError
+from app.imports.spreadsheet import escape
 
 router = APIRouter(prefix="/imports", tags=["imports"])
 

@@ -24,7 +24,7 @@ services:
 
   api:
     # Only Caddy reaches the API now (no published port), so the visitor's address it passes on can be trusted.
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--forwarded-allow-ips", "*"]
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--forwarded-allow-ips", "*"]
     ports: !reset []
     environment:
       FRONTEND_ORIGIN: https://${STOCKFLOW_DOMAIN:-localhost}

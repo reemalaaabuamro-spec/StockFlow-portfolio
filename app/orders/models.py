@@ -1,7 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
@@ -13,6 +12,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -48,6 +48,7 @@ class Order(Base):
     # Copied at purchase time (order items never change), so the list does not add them up each time.
     total_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
     item_count: Mapped[int]  # pieces, not lines
+    request_id: Mapped[str | None] = mapped_column(String(64))  # who asked: follows the order into the workers' logs
 
 
 class OrderItem(Base):

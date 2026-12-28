@@ -26,7 +26,7 @@ beforeEach(() => {
   downloads = [];
   URL.createObjectURL = vi.fn(() => "blob:x");
   URL.revokeObjectURL = vi.fn();
-  stubApi(async (url: string, init: RequestInit, account) => {
+  stubApi(async (url: string, init: RequestInit) => {
     const { pathname } = new URL(url);
     if (pathname === "/auth/login") return json({ access_token: "t" });
     if (pathname === "/me") return json({ id: 1, name: "Reem Abu Amro", email: "m@noor.example.com", role, organization: { id: 1, name: "Noor" } });

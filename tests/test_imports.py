@@ -2,12 +2,12 @@
 
 import csv
 import io
-from decimal import Decimal
 import os
 import subprocess
 import sys
 import threading
 import time
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import func, select, text, update
@@ -301,7 +301,7 @@ def test_a_job_that_keeps_killing_its_worker_is_failed_not_retried_forever(clien
         raise RuntimeError("boom")
 
     monkeypatch.setattr(service, "_run_batch", poison)
-    for attempt in range(service.MAX_ATTEMPTS):
+    for _ in range(service.MAX_ATTEMPTS):
         worker = service.new_worker_id()
         assert service.claim_next(worker) == job_id
         with pytest.raises(RuntimeError):

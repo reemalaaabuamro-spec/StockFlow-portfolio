@@ -23,7 +23,7 @@ let open: (typeof invitation)[];
 beforeEach(() => {
   sent = [];
   open = [];
-  stubApi(async (url: string, init: RequestInit, account) => {
+  stubApi(async (url: string, init: RequestInit) => {
     const { pathname } = new URL(url);
     const method = init.method ?? "GET";
     const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;

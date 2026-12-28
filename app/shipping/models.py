@@ -56,6 +56,7 @@ class OutboxMessage(Base):
     organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"))
     order_id: Mapped[int]
     kind: Mapped[str] = mapped_column(String(40))
+    queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     tries: Mapped[int] = mapped_column(default=0)
     next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

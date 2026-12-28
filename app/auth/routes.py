@@ -11,12 +11,30 @@ from sqlalchemy.orm import Session
 from app import mail
 from app.auth import limits
 from app.auth.confirmation import (
-    RESEND_AFTER, VALID_FOR, already_registered_message, confirmation_message, new_code, require_mail,
+    RESEND_AFTER,
+    VALID_FOR,
+    already_registered_message,
+    confirmation_message,
+    new_code,
+    require_mail,
 )
 from app.auth.models import Membership, Organization, User
 from app.auth.security import (
-    NO_ACCOUNT_HASH, PersonName, SESSION_COOKIE, bearer, check_password, clear_session_cookie, code_hash, create_token,
-    end_token, from_our_page,    current_membership, hash_password, session_kind, session_owner, set_session_cookie,
+    NO_ACCOUNT_HASH,
+    SESSION_COOKIE,
+    PersonName,
+    bearer,
+    check_password,
+    clear_session_cookie,
+    code_hash,
+    create_token,
+    current_membership,
+    end_token,
+    from_our_page,
+    hash_password,
+    session_kind,
+    session_owner,
+    set_session_cookie,
 )
 from app.db import get_db
 

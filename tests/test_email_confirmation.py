@@ -4,7 +4,6 @@ import asyncio
 import logging
 
 import httpx
-import pytest
 from conftest import code_in
 from sqlalchemy import text
 from sqlalchemy.orm import Session

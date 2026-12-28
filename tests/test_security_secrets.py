@@ -1,7 +1,6 @@
 """No secrets in the Git history, none in the logs."""
 
 import logging
-import os
 import subprocess
 from pathlib import Path
 

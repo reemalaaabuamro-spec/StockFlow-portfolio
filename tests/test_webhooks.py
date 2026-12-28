@@ -113,8 +113,7 @@ def test_a_crash_while_settling_loses_nothing(fake, shop, client, monkeypatch):
         raise RuntimeError("process died")
 
     monkeypatch.setattr(service, "finish", die)
-    with pytest.raises(RuntimeError):
-        deliver(client, order_id, "succeeded")
+    assert deliver(client, order_id, "succeeded").status_code == 500  # the provider sends it again
     assert rows(WebhookEvent) == 0  # not remembered as handled
 
     monkeypatch.setattr(service, "finish", real)

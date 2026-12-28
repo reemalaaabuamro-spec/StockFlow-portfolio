@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DataError
 
 from app.imports import routes as imports
+from app.observe import RequestLog
 
 MAX_BODY_BYTES = 1024 * 1024
 MULTIPART_OVERHEAD = 64 * 1024  # headers and boundaries around an uploaded file
@@ -50,7 +51,7 @@ class RequestLimit:
     memory of each process, unlike the limits on signing in: a write to the database for every request would cost more
     than it protects. Not for the provider's webhooks, which are signed, nor for the host's health check."""
 
-    FREE = ("/ready", "/webhooks/payments")
+    FREE = ("/health", "/ready", "/metrics", "/webhooks/payments")
 
     def __init__(self, app):
         self.app = app
@@ -97,14 +98,15 @@ def allow_frontend(app: FastAPI, origin: str):
         # With credentials a wildcard would be worse than useless: the check above refuses it.
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Expected-User", "X-Expected-Company"],
-        expose_headers=["Retry-After", "Idempotent-Replayed"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Expected-User", "X-Expected-Company", "X-Request-ID"],
+        expose_headers=["Retry-After", "Idempotent-Replayed", "X-Request-ID"],
     )
 
 
 def protect(app: FastAPI):
     app.add_middleware(BodyLimit)
     app.add_middleware(RequestLimit)
+    app.add_middleware(RequestLog)  # around the two above, so that their refusals are logged as well
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.add_exception_handler(DataError, bad_value)
     # Added last = runs first, so that refusals such as 413 are readable by the page too.

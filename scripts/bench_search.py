@@ -12,7 +12,6 @@ Writes docs/perf/product-search.md.
 """
 
 import os
-import re
 import statistics
 import time
 from datetime import datetime

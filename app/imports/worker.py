@@ -1,9 +1,8 @@
 """Run with: python -m app.imports.worker"""
 
-import logging
-
 from app.imports.service import run_forever
+from app.observe import setup_logging
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    setup_logging()
     run_forever()

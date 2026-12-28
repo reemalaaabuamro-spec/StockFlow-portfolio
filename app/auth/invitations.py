@@ -18,7 +18,7 @@ from app import mail
 from app.auth import limits
 from app.auth.models import Invitation, Membership, Organization, User
 from app.auth.routes import CookieOut, TokenOut, forget_unconfirmed, hand_out
-from app.auth.security import PersonName, code_hash, check_password, create_token, hash_password, require_role, session_kind
+from app.auth.security import PersonName, check_password, code_hash, create_token, hash_password, require_role, session_kind
 from app.db import get_db
 
 router = APIRouter(prefix="/invitations", tags=["invitations"])
