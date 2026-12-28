@@ -1,0 +1,39 @@
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import Session
+
+from app.assistant import numbers, service
+from app.auth import limits
+from app.auth.models import Membership
+from app.auth.security import current_membership
+from app.db import get_db
+
+router = APIRouter(prefix="/assistant", tags=["assistant"])
+
+
+class QuestionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    question: str = Field(min_length=3, max_length=500)
+
+
+@router.get("/forecast")
+def forecast(
+    within_days: int = Query(7, ge=1, le=90),
+    membership: Membership = Depends(current_membership),
+    db: Session = Depends(get_db),
+):
+    """Works without a language model: these numbers are ours."""
+    return {"items": numbers.running_out(db, membership.organization_id, within_days), "can_ask": service.configured()}
+
+
+@router.post("/questions")
+def ask(data: QuestionIn, membership: Membership = Depends(current_membership), db: Session = Depends(get_db)):
+    if not service.configured():
+        raise HTTPException(409, "Questions are not set up on this server. The forecast works without them.")
+    limits.count_question(db, membership.user_id, membership.organization_id)  # also ends the transaction
+    db.close()  # the connection goes back to the pool before the slow part (docs/incidents/0001)
+    try:
+        return service.ask(membership.organization_id, data.question)
+    except service.Unavailable as reason:
+        raise HTTPException(503, str(reason)) from reason

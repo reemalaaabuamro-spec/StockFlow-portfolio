@@ -7,6 +7,8 @@ Date: 2026-12-28. Tests are in `tests/`. The protections were removed one at a t
   the limit on requests. Three went unnoticed at first and got a better test; now all fail one. One further mutation,
   letting employees change roles, changes nothing: a second check of the caller refuses it.
 - 2026-12-28: 13 more, for the request id, the logs and the metrics. All failed a test.
+- 2026-12-28: 16 more, for the assistant. 14 failed a test; the other two, which keep companies apart in the forecast, cover for
+  each other and fail one when removed together.
 
 Not removed one at a time: what CI itself does (the scans, HTTPS).
 
@@ -74,6 +76,9 @@ Not removed one at a time: what CI itself does (the scans, HTTPS).
 | Secrets of a kind nobody thought of, in any commit | gitleaks reads the whole history on every push | the `secrets` job of CI |
 | A dependency with a known vulnerability | `pip-audit` and `npm audit` every week and when versions change; Dependabot proposes updates | `.github/workflows/audit.yml` |
 | Passwords or tokens in logs | masking of every log record | `::test_passwords_and_tokens_are_masked_in_log_messages`, `::test_the_access_log_still_works_and_masks_the_query` |
+| The assistant is talked into reading another company, or changing something | the company comes from the session; no tool has a parameter for it, and none writes ([ADR 0028](adr/0028-assistant.md)) | `test_assistant.py::test_a_model_that_was_talked_into_it_still_reads_one_company` |
+| What a language model writes runs in the page | shown as plain text | `AssistantPage.test.tsx` |
+| Questions to the model run up a bill | limits per person, company and installation, counted before the call; rounds and tokens per question | `test_assistant.py::test_questions_are_limited`, `::test_a_question_cannot_go_on_for_ever` |
 | A forged log line (line break, or a made-up request id) | one JSON object per line; an id from outside is kept only if it is 8 to 64 letters, digits, `-` or `_` | `test_observe.py::test_a_line_break_cannot_forge_a_second_line`, `::test_an_id_from_outside_is_kept_only_when_it_is_harmless` |
 | The numbers about all companies being read by a user | `GET /metrics` has a token of its own; without one configured it does not exist | `test_observe.py::test_the_numbers_are_for_the_operator_only` |
 | A database error printing password hashes or card tokens | `hide_parameters` | `::test_a_database_error_does_not_print_the_values` |

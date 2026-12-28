@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from app.assistant.routes import router as assistant_router
 from app.auth.companies import router as companies_router
 from app.auth.confirmation import router as confirmation_router
 from app.auth.invitations import router as invitations_router
@@ -36,5 +37,6 @@ app.include_router(inventory_router)
 app.include_router(movements_router)
 app.include_router(dashboard_router)
 app.include_router(orders_router)
+app.include_router(assistant_router)
 app.include_router(imports_router)
 app.include_router(payments_router)
