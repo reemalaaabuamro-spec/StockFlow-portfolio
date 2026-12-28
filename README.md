@@ -168,7 +168,7 @@ docker compose run --rm tests
 ```
 
 Concurrency, recovery after killed workers, provider failures, access for every endpoint, hostile
-input, secrets. The tests use their own database (`stockflow_test`) and erase it. At the end of 2026 there are 479
+input, secrets. The tests use their own database (`stockflow_test`) and erase it. At the end of 2026 there are 481
 for the backend and 103 for the web page (`npm test`).
 
 On every push, [CI](.github/workflows/ci.yml) checks the code with Ruff and Oxlint, runs both, starts the whole stack and places an order, restores a
@@ -191,6 +191,9 @@ load generator, so these compare versions; they are **not capacity figures**. Ms
 | rare status filter, 1 user | 149-158 | 7-8 | [partial index](docs/perf/status-index.md) |
 | first page, largest company, 10 users | 350-840 | 14-86 | [10 users](docs/perf/ten-users-before-after.md) |
 | highest requests per second (no think time) | 15-20 | 132-172 | [stress](docs/perf/stress-before-after.md) |
+
+[Blocking, threads and async](docs/perf/async-vs-sync.md) compares the ways to wait for a slow service, and why the
+endpoints here are plain `def`.
 
 The first two rows were measured on flawed data (see Lessons); they do not filter by status.
 "10 users" and "stress" were measured on the corrected data, with all changes together.
@@ -231,6 +234,7 @@ The benchmarks are separate from Docker and run on the computer itself:
 | [0024](docs/adr/0024-several-companies.md) | One person in several companies, one token for each |
 | [0025](docs/adr/0025-ending-sessions.md) | Logging out ends the token, here or on every device |
 | [0026](docs/adr/0026-observability.md) | Following one request through the workers, JSON logs, metrics |
+| [0027](docs/adr/0027-stock-during-an-outage.md) | Reserved stock waits for the payment provider, however long |
 
 Incident report: [a burst of orders froze the API](docs/incidents/0001-connection-pool-starvation.md).
 
