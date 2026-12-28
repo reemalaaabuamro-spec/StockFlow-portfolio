@@ -19,7 +19,7 @@ beforeEach(() => {
   sent = [];
   codeWorks = true;
   confirmed = false;
-  stubApi(async (url: string, init: RequestInit, account) => {
+  stubApi(async (url: string, init: RequestInit) => {
     const { pathname } = new URL(url);
     const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
     sent.push({ method: init.method ?? "GET", path: pathname, body });

@@ -20,4 +20,4 @@ USER stockflow
 
 # Puts the generated secrets in the environment, then runs the command (see app/container.py).
 ENTRYPOINT ["python", "-m", "app.container"]
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

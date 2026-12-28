@@ -5,14 +5,13 @@ from datetime import datetime, timezone
 import pytest
 from fastapi import FastAPI
 from helpers import setup_shop, with_key
-from sqlalchemy import func, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import engine
 from app.guards import allow_frontend
-from app.orders.models import Order
 from app.payments import service as payments
-from app.payments.models import PaymentAttempt, PaymentConflict
+from app.payments.models import PaymentAttempt
 
 ORIGIN = "http://127.0.0.1:5173"
 

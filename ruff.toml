@@ -1,0 +1,17 @@
+# ruff check .     finds mistakes a test may not reach; it does not reformat anything
+line-length = 150
+
+[lint]
+select = [
+  "E", "F", "W",  # unused and undefined names, syntax that misleads
+  "I",            # imports in one order
+  "B",            # likely bugs
+]
+ignore = [
+  "B008",  # Depends(...) and Query(...) as defaults is how FastAPI works
+  "B904",  # an HTTPException is an answer, not a failure: nobody reads the cause behind it
+]
+
+[lint.per-file-ignores]
+"scripts/bench_*" = ["B007", "B905", "E501", "E731"]  # one-off measurements, kept as they ran
+"tests/*" = ["F811"]  # a pytest fixture is imported and then named again as a parameter

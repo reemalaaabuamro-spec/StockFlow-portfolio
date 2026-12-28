@@ -7,7 +7,6 @@ For showing the project only. Nothing is kept: every start begins with the data 
 these parts separately (compose.yaml). One process with threads, because free hosts give about 512 MB.
 """
 
-import logging
 import os
 import secrets
 import shutil
@@ -36,6 +35,7 @@ def configure():
         PAYMENT_PROVIDER_URL="http://127.0.0.1:8100",
         SHIPPING_PROVIDER_URL="http://127.0.0.1:8100",
         IMPORT_DIR=str(DATA / "imports"),
+        LOG_FORMAT="json",
         DEMO_SKIP_CONFIRMATION="true",  # no mail server here, and visitors should be able to make a company
         # Render tells a service its own address.
         FRONTEND_ORIGIN=os.environ.get("RENDER_EXTERNAL_URL", f"http://127.0.0.1:{PORT}"),
@@ -107,7 +107,7 @@ def page():
 def server(application, host: str, port: int):
     import uvicorn
 
-    return uvicorn.Server(uvicorn.Config(application, host=host, port=port, log_level="warning"))
+    return uvicorn.Server(uvicorn.Config(application, host=host, port=port, log_config=None))
 
 
 def start_parts():
@@ -205,7 +205,8 @@ def serve():
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)
     configure()
+    from app.observe import setup_logging
+
+    setup_logging()
     prepare() if sys.argv[1:] == ["prepare"] else serve()

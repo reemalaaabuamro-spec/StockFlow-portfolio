@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.db import engine
 from app.inventory import service as inventory
+from app.observe import following
 from app.orders.models import Order, OrderItem
 from app.payments import circuit, provider
 from app.payments.models import PaymentAttempt
@@ -69,6 +70,8 @@ class Claim:
     amount: Decimal
     token: str
     action: str  # "charge" (never sent: safe), "check" (may have arrived), "expire" (too old: void)
+    order_id: int
+    request_id: str | None  # the request that placed the order
     probe: bool = False  # the single test call while the circuit is open
 
 
@@ -124,7 +127,8 @@ def claim_next() -> Claim | None:
             db.flush()
             claim = Claim(
                 attempt.id, attempt.claim_number, attempt.reference, attempt.amount, attempt.payment_token,
-                action, probing is not None,
+                action, attempt.order_id, db.scalar(select(Order.request_id).where(Order.id == attempt.order_id)),
+                probing is not None,
             )
             db.commit()
             return claim
@@ -205,15 +209,17 @@ def process_one(before_call=None, after_call=None) -> bool:
     claim = claim_next()
     if claim is None:
         return False
-    if before_call:
-        before_call()
-    outcome = ask_provider(claim)
-    if after_call:
-        after_call()
-    try:
-        record(claim, outcome)
-    except LostClaim:
-        log.warning("attempt %s: claim lost, result discarded", claim.attempt_id)
+    with following(claim.request_id):
+        if before_call:
+            before_call()
+        outcome = ask_provider(claim)
+        if after_call:
+            after_call()
+        try:
+            record(claim, outcome)
+            log.info("order %s: payment %s answered %s", claim.order_id, claim.action, outcome or "nothing usable")
+        except LostClaim:
+            log.warning("attempt %s: claim lost, result discarded", claim.attempt_id)
     return True
 
 

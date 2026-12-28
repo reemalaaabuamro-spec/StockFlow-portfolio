@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db import engine
+from app.observe import following
 from app.orders.models import Order
 from app.payments.circuit import Breaker
 from app.payments.models import PaymentConflict
@@ -90,6 +91,7 @@ class Claim:
     order_id: int
     lookup_first: bool  # True: it may already exist at the provider
     probe: bool
+    request_id: str | None  # the request that placed the order
 
 
 def _set_order(db: Session, order_id: int, status: str):
@@ -109,6 +111,10 @@ def _to_review(db: Session, shipment: Shipment):
 
 def _too_old(db: Session, shipment: Shipment) -> bool:
     return db.scalar(select(func.now())) - shipment.queued_at > deadline()
+
+
+def _request_of(db: Session, order_id: int) -> str | None:
+    return db.scalar(select(Order.request_id).where(Order.id == order_id))
 
 
 def claim_next() -> Claim | None:
@@ -148,7 +154,7 @@ def claim_next() -> Claim | None:
             db.flush()
             claim = Claim(
                 shipment.id, shipment.claim_number, shipment.reference, shipment.order_id,
-                lookup_first, probing is not None,
+                lookup_first, probing is not None, _request_of(db, shipment.order_id),
             )
             db.commit()
             return claim
@@ -209,12 +215,14 @@ def process_one(before_call=None, after_call=None) -> bool:
     claim = claim_next()
     if claim is None:
         return False
-    if before_call:
-        before_call()
-    answer, tracking = ask_provider(claim)
-    if after_call:
-        after_call()
-    record(claim, answer, tracking)
+    with following(claim.request_id):
+        if before_call:
+            before_call()
+        answer, tracking = ask_provider(claim)
+        if after_call:
+            after_call()
+        record(claim, answer, tracking)
+        log.info("order %s: shipping answered %s", claim.order_id, answer or "nothing usable")
     return True
 
 
@@ -242,11 +250,15 @@ def deliver_one() -> bool:
         message.tries += 1
         message.next_run_at = func.now() + _seconds(max(backoff_seconds(message.tries), 30))  # acts as a lease
         key, order_id, kind, message_id = f"outbox-{message.id}", message.order_id, message.kind, message.id
+        origin = _request_of(db, order_id)
         db.commit()
-    if provider.notify(key, order_id, kind):
-        with Session(engine) as db:
-            db.get(OutboxMessage, message_id).sent_at = func.now()
-            db.commit()
+    with following(origin):
+        delivered = provider.notify(key, order_id, kind)
+        if delivered:
+            with Session(engine) as db:
+                db.get(OutboxMessage, message_id).sent_at = func.now()
+                db.commit()
+        log.info("order %s: notification %s %s", order_id, kind, "delivered" if delivered else "not delivered")
     return True
 
 

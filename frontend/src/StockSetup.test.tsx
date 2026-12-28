@@ -17,7 +17,7 @@ beforeEach(() => {
   role = "admin";
   warehouses = [];
   sent = [];
-  stubApi(async (url: string, init: RequestInit, account) => {
+  stubApi(async (url: string, init: RequestInit) => {
     const { pathname } = new URL(url);
     const method = init.method ?? "GET";
     if (method !== "GET" && pathname !== "/auth/login") sent.push({ method, path: pathname, body: JSON.parse((init.body as string) ?? "null") });

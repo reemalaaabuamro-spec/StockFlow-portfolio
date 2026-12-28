@@ -9,4 +9,5 @@ bcrypt==5.1.0
 python-dotenv==1.2.4
 pytest==9.2.0
 httpx==0.29.0
+prometheus-client==0.27.0
 python-multipart==0.0.37

@@ -5,12 +5,33 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Health",
+        "description": "The process answers. Nothing else is checked: restarting it would not repair a database.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/ready": {
       "get": {
         "tags": [
           "health"
         ],
         "summary": "Ready",
+        "description": "The database answers and its schema is the one this code expects: requests may be sent here.",
         "operationId": "ready_ready_get",
         "responses": {
           "200": {
@@ -22,6 +43,26 @@
             }
           }
         }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Metrics",
+        "description": "For Prometheus. The numbers cover all companies, so no user may read them: only who has METRICS_TOKEN.",
+        "operationId": "metrics_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/auth/register": {

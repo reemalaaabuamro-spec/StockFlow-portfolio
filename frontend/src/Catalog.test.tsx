@@ -29,7 +29,7 @@ beforeEach(() => {
     { id: 1, sku: "OLD-1", name: "Hammer", price: "9.00", supplier: OLD },
     { id: 2, sku: "PLN-1", name: "Plane", price: "20.00", supplier: null },
   ];
-  stubApi(async (url: string, init: RequestInit, account) => {
+  stubApi(async (url: string, init: RequestInit) => {
     const { pathname } = new URL(url);
     const method = init.method ?? "GET";
     const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;

@@ -28,8 +28,12 @@ CSV = b"sku,name,price\nIMP-1,Imported,1.00\nIMP-2,Broken,abc\n"
 PRODUCT = {"sku": "NEW-1", "name": "New", "price": "1.00"}
 # A call that uses up what it is sent to: before each role, this makes a fresh one.
 RENEW = {("DELETE", "/suppliers/{supplier_id}"): "supplier"}
-ORDER = lambda w: {"warehouse_id": w["warehouse"], "payment_token": "tok_ok",
-                   "items": [{"product_id": w["product"], "quantity": 1}]}
+
+
+def ORDER(w):
+    return {"warehouse_id": w["warehouse"], "payment_token": "tok_ok", "items": [{"product_id": w["product"], "quantity": 1}]}
+
+
 
 # (method, path): (roles, request built from company A's ids, what company B must get with it)
 # "request" may hold json, files and headers. B's expectation: a status code, or "empty".
@@ -79,7 +83,20 @@ POLICY = {
 # No login: registration, confirming an address, login and accepting an invitation are public, the webhook is checked by its signature.
 # /ready answers "ready" or "not ready" and nothing else.
 # /auth/logout only removes the caller's own cookie: nothing of anyone to reach (test_session_cookie.py).
-PUBLIC = {("POST", "/auth/logout"), ("POST", "/invitations/accept"), ("POST", "/auth/confirm"), ("POST", "/auth/resend-confirmation"), ("POST", "/auth/register"), ("POST", "/auth/forgot-password"), ("POST", "/auth/reset-password"), ("POST", "/auth/login"), ("POST", "/webhooks/payments"), ("GET", "/ready")}
+PUBLIC = {
+    ("POST", "/auth/logout"),
+    ("POST", "/invitations/accept"),
+    ("POST", "/auth/confirm"),
+    ("POST", "/auth/resend-confirmation"),
+    ("POST", "/auth/register"),
+    ("POST", "/auth/forgot-password"),
+    ("POST", "/auth/reset-password"),
+    ("POST", "/auth/login"),
+    ("POST", "/webhooks/payments"),
+    ("GET", "/ready"),
+    ("GET", "/health"),
+    ("GET", "/metrics"),
+}  # /metrics has a token of its own, see test_observe
 
 
 def endpoints() -> set[tuple[str, str]]:

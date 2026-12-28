@@ -11,6 +11,8 @@ x-app: &app
     - imports:/data/imports
   environment: &env
     DB_HOST: db
+    LOG_FORMAT: json
+    METRICS_TOKEN: ${STOCKFLOW_METRICS_TOKEN:-}  # empty: GET /metrics does not exist
     SECRET_KEY: ${STOCKFLOW_SECRET_KEY:-}
     PAYMENT_WEBHOOK_SECRET: ${STOCKFLOW_WEBHOOK_SECRET:-}
     DATABASE_URL: ${STOCKFLOW_DATABASE_URL:-}

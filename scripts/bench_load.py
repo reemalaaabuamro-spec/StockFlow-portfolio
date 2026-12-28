@@ -20,10 +20,10 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from scripts.bench_single import cursor_after, headers_for  # also points DATABASE_URL at the bench database
-
 import httpx
 import psutil
+
+from scripts.bench_single import cursor_after, headers_for  # also points DATABASE_URL at the bench database
 
 FULL_CPU = 95  # mean % over a step
 

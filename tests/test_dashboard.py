@@ -35,7 +35,7 @@ def test_needs_attention_counts_only_what_waits_for_a_person_in_my_company(clien
     ids = [order(client, noor, warehouse, products["A-1"]) for _ in range(6)]
     with Session(engine) as db:
         statuses = ("payment_review", "payment_review", "shipping_review", "payment_conflict", "payment_failed", "shipped")
-        for order_id, status in zip(ids, statuses):
+        for order_id, status in zip(ids, statuses, strict=True):
             db.get(Order, order_id).status = status
         attempt = db.query(PaymentAttempt).filter_by(order_id=ids[0]).one()
         conflict = dict(organization_id=attempt.organization_id, order_id=ids[0], attempt_id=attempt.id,

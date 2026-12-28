@@ -1,9 +1,6 @@
 """GET /products?q= finds products by part of the name or SKU, in the caller's company only."""
 
-from sqlalchemy import text
-from sqlalchemy.orm import Session
 
-from app.db import engine
 
 
 def add(client, admin, sku, name):

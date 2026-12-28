@@ -1,11 +1,12 @@
 # Security: risks and the test that covers each
 
-Date: 2026-12-25. Tests are in `tests/`. The protections were removed one at a time to see whether a test fails:
+Date: 2026-12-28. Tests are in `tests/`. The protections were removed one at a time to see whether a test fails:
 
 - 2026-12-20 and 21: 25 mutations, then 23 for the session cookie (14 on the server, 9 on the page). All failed a test.
 - 2026-12-25: 62 more, for the attempt limits, password reset, members, the demo, ending sessions, several companies and
   the limit on requests. Three went unnoticed at first and got a better test; now all fail one. One further mutation,
   letting employees change roles, changes nothing: a second check of the caller refuses it.
+- 2026-12-28: 13 more, for the request id, the logs and the metrics. All failed a test.
 
 Not removed one at a time: what CI itself does (the scans, HTTPS).
 
@@ -73,6 +74,8 @@ Not removed one at a time: what CI itself does (the scans, HTTPS).
 | Secrets of a kind nobody thought of, in any commit | gitleaks reads the whole history on every push | the `secrets` job of CI |
 | A dependency with a known vulnerability | `pip-audit` and `npm audit` every week and when versions change; Dependabot proposes updates | `.github/workflows/audit.yml` |
 | Passwords or tokens in logs | masking of every log record | `::test_passwords_and_tokens_are_masked_in_log_messages`, `::test_the_access_log_still_works_and_masks_the_query` |
+| A forged log line (line break, or a made-up request id) | one JSON object per line; an id from outside is kept only if it is 8 to 64 letters, digits, `-` or `_` | `test_observe.py::test_a_line_break_cannot_forge_a_second_line`, `::test_an_id_from_outside_is_kept_only_when_it_is_harmless` |
+| The numbers about all companies being read by a user | `GET /metrics` has a token of its own; without one configured it does not exist | `test_observe.py::test_the_numbers_are_for_the_operator_only` |
 | A database error printing password hashes or card tokens | `hide_parameters` | `::test_a_database_error_does_not_print_the_values` |
 | PostgreSQL's own error quoting a row (`DETAIL`) | the quoted part is masked in every log record | `test_guards.py::test_the_row_postgresql_quotes_is_masked` |
 | The validation error echoing a password | input removed from 422 answers | `test_security_input.py::test_an_invalid_request_does_not_echo_what_was_sent` |

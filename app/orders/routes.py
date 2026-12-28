@@ -6,25 +6,26 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, model_validator
 from psycopg.errors import LockNotAvailable
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import DateTime, cast, func, literal, select, text, tuple_, update
-from sqlalchemy.exc import OperationalError
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app import observe
+from app.audit.models import AuditLog
 from app.auth.models import Membership
 from app.auth.security import current_membership, require_role
 from app.catalog.models import Product
-from app.audit.models import AuditLog
 from app.db import get_db
 from app.inventory import service as inventory
 from app.inventory.models import Warehouse
 from app.orders.cursor import Cursor, decode
 from app.orders.models import IdempotencyKey, Order, OrderItem
-from app.payments import service as payments
 from app.payments import circuit, provider
-from app.payments.models import PaymentAttempt, PaymentConflict
+from app.payments import service as payments
+from app.payments.models import PaymentAttempt
 from app.shipping.models import OutboxMessage, Shipment
 
 router = APIRouter(prefix="/orders", tags=["orders"])
@@ -145,6 +146,7 @@ def create_order(
         created_by=membership.user_id,
         total_amount=total,
         item_count=sum(wanted.values()),
+        request_id=observe.request_id.get(),
     )
     db.add(order)
     db.flush()

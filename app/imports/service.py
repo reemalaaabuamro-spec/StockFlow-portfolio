@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 from pydantic import ValidationError
-from sqlalchemy import func, literal_column, or_, select, text, update
+from sqlalchemy import func, literal_column, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -23,6 +23,7 @@ from app.catalog.routes import ProductIn
 from app.db import engine
 from app.imports.models import ImportJob, ImportRowError, ImportSeenSku
 from app.imports.spreadsheet import unescape
+from app.observe import following, request_id
 
 log = logging.getLogger("stockflow.imports")
 
@@ -64,6 +65,7 @@ def save_upload(db: Session, organization_id: int, user_id: int, filename: str, 
         filename=filename[:255],
         sha256="",
         status="queued",
+        request_id=request_id.get(),
     )
     db.add(job)
     db.flush()
@@ -143,8 +145,16 @@ def new_worker_id() -> str:
 
 def process_job(job_id: int, worker_id: str, after_batch=None):
     """Run a claimed job to the end. after_batch(n) is a test hook that may raise to simulate a crash."""
+    with Session(engine) as db:
+        origin = db.scalar(select(ImportJob.request_id).where(ImportJob.id == job_id))
+    with following(origin):
+        _process_safely(job_id, worker_id, after_batch)
+
+
+def _process_safely(job_id: int, worker_id: str, after_batch):
     try:
         _process(job_id, worker_id, after_batch)
+        log.info("job %s processed", job_id)
     except LostLease:
         log.warning("job %s: lease lost, stopping", job_id)
     except (UnicodeDecodeError, csv.Error) as error:
