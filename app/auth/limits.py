@@ -5,6 +5,7 @@ the addresses people typed.
 """
 
 import hashlib
+import os
 import random
 from datetime import timedelta
 from math import ceil
@@ -26,6 +27,8 @@ MAILS_PER_CLIENT = 20  # registering, a new confirmation email, a forgotten pass
 INVITATION_WINDOW = timedelta(days=1)
 INVITATIONS_PER_COMPANY = 50
 COMPANIES_PER_PERSON = 5  # new ones, a day
+QUESTIONS_PER_PERSON = 20  # to the assistant, a day
+QUESTIONS_PER_COMPANY = 30
 
 
 def client_of(request: Request) -> str:
@@ -100,3 +103,11 @@ def count_invitation(db: Session, organization_id: int) -> None:
 
 def count_company(db: Session, user_id: int) -> None:
     _count(db, [(_key("company", user_id), COMPANIES_PER_PERSON)], INVITATION_WINDOW)
+
+
+def count_question(db: Session, user_id: int, organization_id: int) -> None:
+    """Every question costs money, and in the public demo anyone can make accounts and companies: so also a limit for
+    the whole installation."""
+    everyone = int(os.environ.get("ASSISTANT_QUESTIONS_PER_DAY", "50"))
+    _count(db, [(_key("question-user", user_id), QUESTIONS_PER_PERSON), (_key("question-company", organization_id), QUESTIONS_PER_COMPANY),
+                (_key("question"), everyone)], INVITATION_WINDOW)

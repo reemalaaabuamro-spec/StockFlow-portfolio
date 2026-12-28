@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { AssistantPage } from "./AssistantPage";
 import { ConfirmPage } from "./ConfirmPage";
 import { ConflictsPage } from "./ConflictsPage";
 import { ForgotPage } from "./ForgotPage";
@@ -62,6 +63,7 @@ function Screens() {
             <Route path="/orders/new" element={<NewOrderPage />} />
             <Route path="/orders/:id" element={<OrderPage />} />
             <Route path="/inventory" element={<InventoryPage />} />
+            <Route path="/assistant" element={<AssistantPage />} />
             <Route path="/movements" element={<MovementsPage />} />
             <Route path="/products" element={<ProductsPage />} />
             <Route path="/suppliers" element={<SuppliersPage />} />

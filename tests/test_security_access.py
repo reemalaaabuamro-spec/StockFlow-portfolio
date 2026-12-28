@@ -67,6 +67,9 @@ POLICY = {
     ("GET", "/stock-movements"): (EVERYONE, lambda w: {"params": {"product_id": w["product"]}}, 404),
     ("POST", "/orders"): (EVERYONE, lambda w: {"json": ORDER(w), "headers": with_key({})}, 404),
     ("GET", "/orders"): (EVERYONE, lambda w: {}, "empty"),
+    ("GET", "/assistant/forecast"): (EVERYONE, lambda w: {}, "empty"),
+    # Not set up in the tests. What it can reach once it is: test_assistant.
+    ("POST", "/assistant/questions"): (EVERYONE, lambda w: {"json": {"question": "What runs out?"}}, 409),
     ("GET", "/dashboard"): (EVERYONE, lambda w: {}, 200),  # B counts B's own, see test_dashboard
     ("GET", "/orders/{order_id}"): (EVERYONE, lambda w: {}, 404),
     ("POST", "/orders/{order_id}/resolve"): (ADMINS, lambda w: {"json": {"outcome": "failed"}}, 404),

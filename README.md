@@ -30,6 +30,8 @@ TypeScript (Vite, TanStack Query, Tailwind CSS) uses the same API as any other c
 - **Catalog:** products with search, suppliers, and CSV import with progress and a file of the rejected rows.
 - **Payment conflicts:** when the provider contradicts itself, an admin decides to continue or cancel the order.
 - **Team:** admin, manager and employee roles; invitations; changing a role or removing a member.
+- **Assistant:** what may run out next week, calculated from stock and sales. With an API key, an AI explains it in
+  words; it can only read, and only the company of the person who asks ([how](docs/adr/0028-assistant.md)).
 - **Accounts:** confirmed email addresses, password reset, several companies per person, logging out on every device.
 
 ## What it guarantees, and where to see it
@@ -168,15 +170,15 @@ docker compose run --rm tests
 ```
 
 Concurrency, recovery after killed workers, provider failures, access for every endpoint, hostile
-input, secrets. The tests use their own database (`stockflow_test`) and erase it. At the end of 2026 there are 481
-for the backend and 103 for the web page (`npm test`).
+input, secrets. The tests use their own database (`stockflow_test`) and erase it. At the end of 2026 there are 507
+for the backend and 106 for the web page (`npm test`).
 
 On every push, [CI](.github/workflows/ci.yml) checks the code with Ruff and Oxlint, runs both, starts the whole stack and places an order, restores a
 backup into an empty installation, repeats the start behind HTTPS, runs the demo image with the memory of a free host,
 and scans the whole Git history for secrets. Dependencies are checked for known vulnerabilities every week. The
 [demo](docs/deploy.md) is updated from `master` when these checks pass.
 
-123 protections were removed on purpose, one at a time, to see that a test fails
+139 protections were removed on purpose, one at a time, to see that a test fails
 ([how it went](docs/security.md)).
 
 ## Performance
@@ -235,6 +237,7 @@ The benchmarks are separate from Docker and run on the computer itself:
 | [0025](docs/adr/0025-ending-sessions.md) | Logging out ends the token, here or on every device |
 | [0026](docs/adr/0026-observability.md) | Following one request through the workers, JSON logs, metrics |
 | [0027](docs/adr/0027-stock-during-an-outage.md) | Reserved stock waits for the payment provider, however long |
+| [0028](docs/adr/0028-assistant.md) | An assistant that explains numbers and cannot do anything else |
 
 Incident report: [a burst of orders froze the API](docs/incidents/0001-connection-pool-starvation.md).
 

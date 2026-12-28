@@ -11,3 +11,4 @@ pytest==9.2.0
 httpx==0.29.0
 prometheus-client==0.27.0
 python-multipart==0.0.37
+anthropic==2.25.0
