@@ -81,6 +81,7 @@ test("an access code is asked for where one is needed", async () => {
   needsCode = true;
   const user = await open();
   await user.type(await screen.findByLabelText("Ask about stock and sales"), "What runs out?");
+  expect(document.querySelector("input[type=password]")).toBeNull(); // or the browser fills the form like a login
   await user.type(screen.getByLabelText("Access code"), "olive");
   await user.click(screen.getByRole("button", { name: "Ask" }));
   await screen.findByRole("region", { name: "Answer" });
