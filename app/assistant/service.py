@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import threading
+import time
 
 import httpx
 from sqlalchemy.orm import Session
@@ -24,6 +25,7 @@ ROUNDS = 5  # answers of the model for one question, tools included: the ceiling
 MOST_TOKENS = 4000  # in each of them
 MOST_CALLS = 3  # look-ups in one of them
 SECONDS = 30
+PAUSES = (1, 3)  # seconds before asking a busy model again; free ones are often busy
 # Each question keeps one of the 40 threads that serve requests waiting (docs/perf/async-vs-sync.md).
 places = threading.BoundedSemaphore(5)
 
@@ -97,6 +99,18 @@ def look_up(organization_id: int, call: dict, used: list[dict]) -> str:
     return json.dumps(rows, ensure_ascii=False)
 
 
+def send(client: httpx.Client, messages: list[dict]) -> httpx.Response:
+    for pause in (*PAUSES, None):
+        response = client.post(
+            os.environ["ASSISTANT_URL"].rstrip("/") + "/chat/completions",
+            headers={"Authorization": f"Bearer {os.environ['ASSISTANT_API_KEY']}"},
+            json={"model": os.environ["ASSISTANT_MODEL"], "max_tokens": MOST_TOKENS, "reasoning_effort": "low",
+                  "messages": messages, "tools": DESCRIBED})
+        if response.status_code != 503 or pause is None:
+            return response
+        time.sleep(pause)
+
+
 def ask(organization_id: int, question: str) -> dict:
     """The answer, and the rows of ours it was given, so that a person can compare."""
     if not places.acquire(blocking=False):
@@ -107,11 +121,7 @@ def ask(organization_id: int, question: str) -> dict:
     try:
         with make_client() as client:
             for _ in range(ROUNDS):
-                response = client.post(
-                    os.environ["ASSISTANT_URL"].rstrip("/") + "/chat/completions",
-                    headers={"Authorization": f"Bearer {os.environ['ASSISTANT_API_KEY']}"},
-                    json={"model": os.environ["ASSISTANT_MODEL"], "max_tokens": MOST_TOKENS, "reasoning_effort": "low",
-                          "messages": messages, "tools": DESCRIBED})
+                response = send(client, messages)
                 response.raise_for_status()
                 body = response.json()
                 tokens += (body.get("usage") or {}).get("total_tokens") or 0
@@ -130,6 +140,9 @@ def ask(organization_id: int, question: str) -> dict:
         if status == 429:  # the free allowance of the provider is used up: expected, not an alert
             log.warning("the language model's own limit is reached")
             raise Unavailable("The assistant has answered enough questions for now. Try again later.") from None
+        if status == 503:
+            log.warning("the language model is busy")
+            raise Unavailable("The AI service is busy right now. Try again in a few minutes.") from None
         log.error("ALERT the language model refused the call: status %s", status)  # a wrong key or model, an outage
         raise Unavailable("The assistant is not available right now. The table below still is.") from None
     except httpx.HTTPError as error:  # also a timeout

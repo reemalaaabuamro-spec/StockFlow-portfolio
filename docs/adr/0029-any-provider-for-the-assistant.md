@@ -14,6 +14,8 @@ The assistant used one provider's own library, and that provider has no free all
   some providers sign it. A wrong or unknown call gets an answer the model can read, not an error page.
 - **An access code** (`ASSISTANT_ACCESS_CODE`, optional). A free key often comes with rules about who may be served, and a public page
   serves everybody. With a code, only people the owner gave it to can ask. Tries are limited to 20 an hour for each client.
+- **A busy model** (503) is asked again after 1 and 3 seconds, then the page says that it is busy. The first real question on the demo
+  met one.
 - **The page says** that questions go to an outside service.
 
 ## Alternatives
