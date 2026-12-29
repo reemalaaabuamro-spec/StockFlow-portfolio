@@ -2891,6 +2891,12 @@
             "maxLength": 500,
             "minLength": 3,
             "title": "Question"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Code",
+            "default": ""
           }
         },
         "additionalProperties": false,

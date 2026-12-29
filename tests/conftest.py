@@ -14,7 +14,7 @@ if not make_url(test_url).database.endswith("_test"):
 os.environ["DATABASE_URL"] = test_url
 os.environ["FRONTEND_ORIGIN"] = "http://127.0.0.1:5173"
 os.environ["REQUESTS_PER_MINUTE"] = "0"  # all tests come from one address; test_guards.py sets it
-os.environ["ANTHROPIC_API_KEY"] = ""  # no test may ask the real model; test_assistant.py answers in its place
+os.environ["ASSISTANT_API_KEY"] = ""  # no test may ask the real model; test_assistant.py answers in its place
 os.environ["MAIL_BACKEND"] = "memory"  # nothing leaves the process: the tests read the "sent" list
 
 from alembic import command  # noqa: E402

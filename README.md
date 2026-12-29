@@ -170,15 +170,15 @@ docker compose run --rm tests
 ```
 
 Concurrency, recovery after killed workers, provider failures, access for every endpoint, hostile
-input, secrets. The tests use their own database (`stockflow_test`) and erase it. At the end of 2026 there are 507
-for the backend and 106 for the web page (`npm test`).
+input, secrets. The tests use their own database (`stockflow_test`) and erase it. At the end of 2026 there are 523
+for the backend and 107 for the web page (`npm test`).
 
 On every push, [CI](.github/workflows/ci.yml) checks the code with Ruff and Oxlint, runs both, starts the whole stack and places an order, restores a
 backup into an empty installation, repeats the start behind HTTPS, runs the demo image with the memory of a free host,
 and scans the whole Git history for secrets. Dependencies are checked for known vulnerabilities every week. The
 [demo](docs/deploy.md) is updated from `master` when these checks pass.
 
-139 protections were removed on purpose, one at a time, to see that a test fails
+159 protections were removed on purpose, one at a time, to see that a test fails
 ([how it went](docs/security.md)).
 
 ## Performance
@@ -238,6 +238,7 @@ The benchmarks are separate from Docker and run on the computer itself:
 | [0026](docs/adr/0026-observability.md) | Following one request through the workers, JSON logs, metrics |
 | [0027](docs/adr/0027-stock-during-an-outage.md) | Reserved stock waits for the payment provider, however long |
 | [0028](docs/adr/0028-assistant.md) | An assistant that explains numbers and cannot do anything else |
+| [0029](docs/adr/0029-any-provider-for-the-assistant.md) | The assistant works with any provider, also a free one |
 
 Incident report: [a burst of orders froze the API](docs/incidents/0001-connection-pool-starvation.md).
 
@@ -299,7 +300,7 @@ and the measurement scripts. For the major parts of the core (orders, payments, 
 it explained the problem first, I proposed a design, it challenged the design, and we implemented what we agreed on.
 
 The later parts went differently: attempt limits, password reset, members, several companies per person, ending
-sessions, logs and metrics, and the assistant (ADR 0021 to 0026, and 0028). I decided that they should be built, Claude designed
+sessions, logs and metrics, and the assistant (ADR 0021 to 0026, 0028 and 0029). I decided that they should be built, Claude designed
 and wrote them and explained them to me, and I approved the result. In ADR 0027 the choice was mine: Claude set out two
 options, and I kept the stock reserved during an outage.
 

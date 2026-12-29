@@ -39,11 +39,14 @@ export function AssistantPage() {
   const api = useApi();
   const [days, setDays] = useState("7");
   const [question, setQuestion] = useState("");
-  const forecast = useApiQuery<{ items: Row[]; can_ask: boolean }>(["forecast", days], `/assistant/forecast?within_days=${days}`);
-  const ask = useMutation({ mutationFn: () => api<Answer>("/assistant/questions", { method: "POST", body: { question } }) });
+  const [code, setCode] = useState("");
+  const forecast = useApiQuery<{ items: Row[]; can_ask: boolean; needs_code: boolean }>(["forecast", days], `/assistant/forecast?within_days=${days}`);
+  const ask = useMutation({ mutationFn: () => api<Answer>("/assistant/questions", { method: "POST", body: { question, code } }) });
   // Kept while another period loads, so that the form does not disappear.
   const [canAsk, setCanAsk] = useState<boolean>();
+  const [needsCode, setNeedsCode] = useState(false);
   if (forecast.data && forecast.data.can_ask !== canAsk) setCanAsk(forecast.data.can_ask);
+  if (forecast.data && forecast.data.needs_code !== needsCode) setNeedsCode(forecast.data.needs_code);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -62,10 +65,21 @@ export function AssistantPage() {
                 <Input id="question" required minLength={3} maxLength={500} placeholder="Which products may run out next week?"
                   value={question} onChange={(e) => setQuestion(e.target.value)} className="h-10" />
               </div>
+              {needsCode && (
+                <div className="flex w-40 flex-col gap-2">
+                  <Label htmlFor="code">Access code</Label>
+                  <Input id="code" type="password" required maxLength={100} autoComplete="off"
+                    value={code} onChange={(e) => setCode(e.target.value)} className="h-10" />
+                </div>
+              )}
               <Button className="h-10" disabled={ask.isPending}>
                 <Sparkles /> {ask.isPending ? "Thinking…" : "Ask"}
               </Button>
             </form>
+            <p className="text-sm text-muted-foreground">
+              Your question and the numbers it needs go to an outside AI service. Do not type private information.
+              {needsCode && " On this demo, asking needs an access code from the owner."}
+            </p>
             {ask.isError && <ErrorMessage error={ask.error} />}
             {ask.data && !ask.isPending && <Reply {...ask.data} />}
           </CardContent>
