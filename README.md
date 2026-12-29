@@ -295,8 +295,13 @@ on it.
 ## How I used AI
 
 I built this with Claude Code as a mentor and pair programmer. Claude wrote most of the code, the tests
-and the measurement scripts. For the major parts it explained the problem first, I proposed a design,
-it challenged the design, and we implemented what we agreed on.
+and the measurement scripts. For the major parts of the core (orders, payments, shipping, imports, performance)
+it explained the problem first, I proposed a design, it challenged the design, and we implemented what we agreed on.
+
+The later parts went differently: attempt limits, password reset, members, several companies per person, ending
+sessions, logs and metrics, and the assistant (ADR 0021 to 0026, and 0028). I decided that they should be built, Claude designed
+and wrote them and explained them to me, and I approved the result. In ADR 0027 the choice was mine: Claude set out two
+options, and I kept the stock reserved during an outage.
 
 I also used Claude in a separate chat to learn concepts I had not met before and to prepare my answers
 to design questions. Many of my proposals took shape in those conversations, so the reasoning is mine
