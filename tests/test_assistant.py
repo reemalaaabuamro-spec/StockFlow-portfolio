@@ -51,6 +51,7 @@ class Model:
 @pytest.fixture
 def model(monkeypatch):
     played = Model()
+    monkeypatch.setattr(service, "PAUSES", (0, 0))
     monkeypatch.setenv("ASSISTANT_API_KEY", "test-key")
     monkeypatch.setenv("ASSISTANT_URL", "https://model.example.com/v1/")
     monkeypatch.setenv("ASSISTANT_MODEL", "test-model")
@@ -233,6 +234,17 @@ def test_a_failing_provider_is_a_503_without_its_message(client, noor, model, st
     answer = ask(client, noor)
     assert answer.status_code == 503 and "sk-secret" not in answer.text
     assert ("answered enough" in answer.text) == (status == 429)
+
+
+def test_a_busy_model_is_asked_again_but_not_for_ever(client, noor, model):
+    """The first real question on the demo met a 503 of the provider."""
+    model.script, model.status = ["Hello."], 503
+    model.during = lambda: setattr(model, "status", 200 if len(model.requests) == 3 else 503)
+    assert ask(client, noor).status_code == 200
+    model.during = None
+    model.status = 503
+    answer = ask(client, noor)
+    assert answer.status_code == 503 and "busy" in answer.text and len(model.requests) == 6
 
 
 @pytest.mark.parametrize("name, value", [("QUESTIONS_PER_PERSON", 2), ("QUESTIONS_PER_COMPANY", 2), (None, 2)])
