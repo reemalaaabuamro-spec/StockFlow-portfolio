@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState, type CSSProperties, type FormEvent } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { NativeSelect } from "@/components/NativeSelect";
 import { PageHeader } from "@/components/PageHeader";
@@ -62,13 +62,15 @@ export function AssistantPage() {
             <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
               <div className="flex min-w-64 flex-1 flex-col gap-2">
                 <Label htmlFor="question">Ask about stock and sales</Label>
-                <Input id="question" required minLength={3} maxLength={500} placeholder="Which products may run out next week?"
+                <Input id="question" autoComplete="off" required minLength={3} maxLength={500} placeholder="Which products may run out next week?"
                   value={question} onChange={(e) => setQuestion(e.target.value)} className="h-10" />
               </div>
               {needsCode && (
                 <div className="flex w-40 flex-col gap-2">
                   <Label htmlFor="code">Access code</Label>
-                  <Input id="code" type="password" required maxLength={100} autoComplete="off"
+                  {/* Not type="password": browsers then take the form for a login and put the saved email in the question. */}
+                  <Input id="code" type="text" required maxLength={100} autoComplete="off" spellCheck={false}
+                    style={{ WebkitTextSecurity: "disc" } as CSSProperties}
                     value={code} onChange={(e) => setCode(e.target.value)} className="h-10" />
                 </div>
               )}
