@@ -1,8 +1,9 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { ClipboardList, RefreshCw } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/EmptyState";
+import { OrderBoard, type OrderRow } from "@/components/OrderBoard";
 import { PageHeader } from "@/components/PageHeader";
 import { AttentionCards, GetStarted, attentionOrders, type Dashboard } from "@/components/DashboardTop";
 import { StatusBadge, type OrderStatus } from "@/components/StatusBadge";
@@ -17,21 +18,14 @@ import { useApi, useApiQuery, useScopedKey } from "./session";
 
 const PAGE_SIZE = 20;
 
-interface OrderRow {
-  id: number;
-  status: OrderStatus;
-  total_amount: string;
-  item_count: number;
-  created_at: string;
-}
-
 interface OrderPage {
   items: OrderRow[];
   next_cursor: string | null;
 }
 
-/** The four tabs. A tab is a set of statuses: the API takes several (?status=a&status=b). */
+/** The board, then lists. A list is a set of statuses: the API takes several (?status=a&status=b). */
 const TABS = [
+  { key: "board", label: "Board", statuses: [] as OrderStatus[] },
   { key: "all", label: "All", statuses: [] as OrderStatus[] },
   { key: "active", label: "Active", statuses: ["payment_pending", "paid", "shipping_pending"] as OrderStatus[] },
   { key: "shipped", label: "Shipped", statuses: ["shipped"] as OrderStatus[] },
@@ -42,7 +36,9 @@ const TABS = [
 export function OrdersPage() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const tab = TABS.find((candidate) => candidate.key === params.get("tab")) ?? TABS[0];
+  const tab = TABS.find((candidate) => candidate.key === params.get("tab")) ?? TABS[0]!;
+  const board = tab.key === "board";
+  const queryClient = useQueryClient();
   const api = useApi();
   const scoped = useScopedKey();
 
@@ -55,18 +51,19 @@ export function OrdersPage() {
       if (pageParam) query.set("cursor", pageParam);
       return api<OrderPage>(`/orders?${query}`);
     },
+    enabled: !board,
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
   const rows = orders.data?.pages.flatMap((page) => page.items);
   const dashboard = useApiQuery<Dashboard>(["dashboard"], "/dashboard");
-  const choose = (key: string) => setParams(key === "all" ? {} : { tab: key });
+  const choose = (key: string) => setParams(key === "board" ? {} : { tab: key });
   const waiting = dashboard.data ? attentionOrders(dashboard.data) : 0;
   // The checklist stays until every step is done; an employee has none.
   const checklist = dashboard.data?.get_started && Object.values(dashboard.data.get_started).includes(false) ? dashboard.data.get_started : null;
 
   function refresh() {
-    void orders.refetch();
+    void queryClient.invalidateQueries({ queryKey: scoped("orders") });
     void dashboard.refetch();
   }
 
@@ -108,13 +105,14 @@ export function OrdersPage() {
           >
             {label}
             {key === "attention" && waiting > 0 && (
-              <span className="rounded-full bg-[#f08a3c] px-2 py-0.5 text-xs font-bold text-[#3a1a05] tabular-nums">{waiting}</span>
+              <span className="rounded-full bg-thread px-2 py-0.5 text-xs font-bold text-[#2b1a00] tabular-nums">{waiting}</span>
             )}
           </button>
         ))}
       </div>
       <ErrorMessage error={orders.error} />
-      {(rows || orders.isPending) && !(rows?.length === 0 && tab.key === "all" && checklist) && (
+      {board && !(checklist && !checklist.order) && <OrderBoard />}
+      {!board && (rows || orders.isPending) && !(rows?.length === 0 && tab.key === "all" && checklist) && (
         <Card className="gap-0 overflow-hidden py-0">
           {orders.isPending && <TableSkeleton rows={8} />}
           {rows?.length === 0 && (

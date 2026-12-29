@@ -63,7 +63,7 @@ interface Card {
   to: string;
 }
 
-/** What waits for a person. A number above zero turns its card orange; with nothing waiting there is one green bar,
+/** What waits for a person. A number above zero turns its card wine; with nothing waiting there is one green bar,
  *  not a row of zeros. */
 export function AttentionCards({ data }: { data: Dashboard | undefined }) {
   const attention = data?.needs_attention;
@@ -90,8 +90,8 @@ export function AttentionCards({ data }: { data: Dashboard | undefined }) {
           <Link
             key={label}
             to={to}
-            className={`flex flex-col gap-2 rounded-xl border p-5 shadow-sm transition-colors ${
-              waiting ? "border-[#f0a56b] bg-[#fee6d5] text-[#8a3010] hover:bg-[#fddcc3]" : "bg-card hover:bg-muted"
+            className={`flex flex-col gap-2 rounded-xl border p-5 transition-colors ${
+              waiting ? "border-sidebar bg-secondary text-sidebar hover:bg-[#f1dde1]" : "bg-card hover:bg-muted"
             }`}
           >
             <span className="flex items-center gap-2 text-sm font-semibold">
@@ -100,7 +100,7 @@ export function AttentionCards({ data }: { data: Dashboard | undefined }) {
             {value === undefined ? (
               <Skeleton className="h-9 w-12" />
             ) : (
-              <span className="text-3xl font-extrabold tabular-nums">{value}</span>
+              <span className="font-display text-4xl font-bold tabular-nums">{value}</span>
             )}
           </Link>
         );

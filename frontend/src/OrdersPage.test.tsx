@@ -53,9 +53,36 @@ async function openOrders() {
     </QueryClientProvider>,
   );
   await signIn(user);
+  await user.click(await screen.findByRole("button", { name: "All" }));
   await screen.findByText("#2");
+  asked = asked.filter((search) => !search.startsWith("?limit=5&")); // the board, which opens first
   return user;
 }
+
+test("the board opens first and shows each order in the column of its stage", async () => {
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <SessionProvider>
+        <MemoryRouter>
+          <App />
+        </MemoryRouter>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+  await signIn(userEvent.setup());
+
+  const waiting = await screen.findByRole("region", { name: "Needs you" });
+  expect((await within(waiting).findByRole("link", { name: /^Order 2/ })).getAttribute("href")).toBe("/orders/2");
+  expect(within(waiting).getByText("1+")).toBeTruthy(); // there are more than it shows
+  expect(within(waiting).getByRole("link", { name: "See all" }).getAttribute("href")).toBe("/orders?tab=attention");
+  expect(await within(screen.getByRole("region", { name: "Shipped" })).findByText("Nothing here")).toBeTruthy();
+  expect([...asked].sort()).toEqual([
+    "?limit=5&status=paid&status=shipping_pending",
+    "?limit=5&status=payment_pending",
+    "?limit=5&status=payment_review&status=shipping_review&status=payment_conflict",
+    "?limit=5&status=shipped",
+  ]);
+});
 
 test("Load more sends the cursor and keeps the earlier rows", async () => {
   const user = await openOrders();
@@ -87,20 +114,20 @@ test("a tab starts from the first page, without the old cursor, and asks for all
   await vi.waitFor(() => expect(asked.at(-1)).toBe("?limit=20&status=payment_review&status=shipping_review&status=payment_conflict"));
 });
 
-test("there are four tabs, and only Needs attention has a count", async () => {
+test("there are the board and four lists, and only Needs attention has a count", async () => {
   await openOrders();
 
-  expect(screen.getAllByRole("button", { pressed: false }).map((b) => b.textContent).filter((t) => /^(All|Active|Shipped|Needs attention)/.test(t ?? ""))).toEqual([
-    "Active", "Shipped", "Needs attention4"]); // 3 payment reviews + 1 conflict order
+  expect(screen.getAllByRole("button", { pressed: false }).map((b) => b.textContent).filter((t) => /^(Board|All|Active|Shipped|Needs attention)/.test(t ?? ""))).toEqual([
+    "Board", "Active", "Shipped", "Needs attention4"]); // 3 payment reviews + 1 conflict order
   expect(screen.getByRole("button", { name: "All", pressed: true })).toBeTruthy();
 });
 
-test("a card with something waiting is orange, and one with nothing is plain", async () => {
+test("a card with something waiting stands out, and one with nothing is plain", async () => {
   await openOrders();
 
   const waiting = await screen.findByRole("link", { name: /Payment review\s*3/ });
-  expect(waiting.className).toContain("bg-[#fee6d5]");
-  expect(screen.getByRole("link", { name: /Shipping review\s*0/ }).className).not.toContain("bg-[#fee6d5]");
+  expect(waiting.className).toContain("bg-secondary");
+  expect(screen.getByRole("link", { name: /Shipping review\s*0/ }).className).not.toContain("bg-secondary");
   expect(screen.getByRole("link", { name: /Open conflicts\s*2/ }).getAttribute("href")).toBe("/conflicts");
   expect(screen.getByRole("link", { name: /Low stock/ }).getAttribute("href")).toBe("/inventory");
 });
@@ -122,13 +149,13 @@ test("with nothing waiting there is one green bar instead of zeros", async () =>
   expect(screen.queryByRole("link", { name: /Payment review/ })).toBeNull();
 });
 
-test("low stock alone is enough to turn a card orange", async () => {
+test("low stock alone is enough to make a card stand out", async () => {
   attention = { payment_review: 0, shipping_review: 0, payment_conflict: 0 };
   conflicts = 0;
   lowStock = 4;
   await openOrders();
 
-  expect((await screen.findByRole("link", { name: /Low stock \(under 10\)\s*4/ })).className).toContain("bg-[#fee6d5]");
+  expect((await screen.findByRole("link", { name: /Low stock \(under 10\)\s*4/ })).className).toContain("bg-secondary");
   expect(screen.queryByText("All clear")).toBeNull();
 });
 
@@ -194,6 +221,7 @@ test("the checklist is gone once everything is done, and the empty list says so"
   );
   await signIn(user);
 
+  await user.click(await screen.findByRole("button", { name: "All" }));
   await screen.findByText("No orders yet");
   expect(screen.queryByRole("region", { name: "Get started" })).toBeNull();
 });
