@@ -16,7 +16,7 @@ the first page can take a minute, and everything entered is erased when it start
 Actions. A modular monolith with one database; queues are tables in it. A web page in React and
 TypeScript (Vite, TanStack Query, Tailwind CSS) uses the same API as any other client.
 
-![The order list of a demo company, with what needs attention above it](docs/images/orders.png)
+![The orders of a demo company on a board, one column for each stage, with what needs attention above it](docs/images/orders.png)
 
 | | |
 |---|---|
