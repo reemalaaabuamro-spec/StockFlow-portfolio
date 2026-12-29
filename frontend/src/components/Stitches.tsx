@@ -1,24 +1,28 @@
 import { useId } from "react";
 
-/** The motif, one letter for each cross-stitch: x and o are two colours, a dot is bare cloth. Draw another one here
+/** An eight-pointed star. One letter for each cross-stitch: x and o are two colours, a dot is bare cloth. Draw another one here
  *  and the whole application wears it. Every row must be equally long. */
 export const MOTIF = [
-  "...x...x....",
-  "..xxx.xxx...",
-  ".xx.xxx.xx..",
-  "xx.xx.xx.xx.",
-  ".xxx.x.xxx..",
-  "..xx.o.xx..o",
-  ".xxx.x.xxx..",
-  "xx.xx.xx.xx.",
-  ".xx.xxx.xx..",
-  "..xxx.xxx...",
-  "...x...x....",
-  "............",
+  "....x.....x.....",
+  "....xx...xx.....",
+  "o...xxx.xxx...o.",
+  "...oxxx.xxxo....",
+  "xxxx.xx.xx.xxxx.",
+  ".xxxx.x.x.xxxx..",
+  "..xxxx.o.xxxx...",
+  "......ooo.......",
+  "..xxxx.o.xxxx...",
+  ".xxxx.x.x.xxxx..",
+  "xxxx.xx.xx.xxxx.",
+  "...oxxx.xxxo....",
+  "o...xxx.xxx...o.",
+  "....xx...xx.....",
+  "....x.....x.....",
+  "................",
 ];
 
 /** The motif repeated over the whole box: a band when the box is one motif high. `size` is one stitch in pixels. */
-export function Stitches({ size = 4, className = "" }: { size?: number; className?: string }) {
+export function Stitches({ size = 3, className = "" }: { size?: number; className?: string }) {
   const id = useId();
   const cross = (x: number, y: number) =>
     `M${x + 0.12} ${y + 0.12}l.76 .76M${x + 0.88} ${y + 0.12}l-.76 .76`;

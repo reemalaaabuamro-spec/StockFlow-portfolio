@@ -17,7 +17,7 @@ export function AuthLayout({ title, description, children }: { title: string; de
   return (
     <div className="grid min-h-screen grid-cols-1 lg:grid-cols-2">
       <section className="relative hidden flex-col justify-between bg-sidebar p-14 pr-40 text-white lg:flex">
-        <div className="absolute inset-y-0 right-0 w-24 border-l-2 border-[#f0c9c4]/40 text-[#f0c9c4]"><Stitches size={8} /></div>
+        <div className="absolute inset-y-0 right-0 w-24 border-l-2 border-[#f0c9c4]/40 text-[#f0c9c4]"><Stitches size={6} /></div>
         <p className="flex items-center gap-3 font-display text-3xl font-bold">
           <Warehouse className="size-8" /> StockFlow
         </p>

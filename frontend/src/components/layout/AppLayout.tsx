@@ -86,7 +86,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             })}
           </nav>
         </div>
-        <div className="w-6 shrink-0 text-[#f0c9c4]"><Stitches size={2} /></div>
+        <div className="w-6 shrink-0 text-[#f0c9c4]"><Stitches size={1.5} /></div>
       </aside>
       <div className="min-w-0 flex-1">
         <div className="h-12 border-b-2 border-sidebar text-sidebar"><Stitches /></div>

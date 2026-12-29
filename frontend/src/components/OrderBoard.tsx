@@ -64,7 +64,7 @@ function Ticket({ order }: { order: OrderRow }) {
   return (
     <Link to={`/orders/${order.id}`} aria-label={`Order ${order.id}, ${STATUSES[order.status].label}`}
       className="block overflow-hidden rounded-md border bg-card transition-colors hover:border-sidebar">
-      <div className="h-6 border-b text-sidebar"><Stitches size={2} /></div>
+      <div className="h-6 border-b text-sidebar"><Stitches size={1.5} /></div>
       <div className="flex flex-col gap-1 p-4">
         <span className="flex items-baseline justify-between gap-2">
           <span className="font-display text-3xl leading-none font-bold">{order.id}</span>

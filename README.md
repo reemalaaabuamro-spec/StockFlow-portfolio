@@ -304,6 +304,8 @@ sessions, logs and metrics, and the assistant (ADR 0021 to 0026, 0028 and 0029).
 and wrote them and explained them to me, and I approved the result. In ADR 0027 the choice was mine: Claude set out two
 options, and I kept the stock reserved during an outage.
 
+The look came last. Claude drew three directions; I chose the embroidery and had it combined with the order tickets of another.
+
 I also used Claude in a separate chat to learn concepts I had not met before and to prepare my answers
 to design questions. Many of my proposals took shape in those conversations, so the reasoning is mine
 to defend, but it was not formed alone.
