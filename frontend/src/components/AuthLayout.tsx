@@ -1,5 +1,6 @@
 import { ArrowRight, Building2, Eye, EyeOff, Lock, PackageCheck, ShieldCheck, Warehouse, type LucideIcon } from "lucide-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
+import { Stitches } from "@/components/Stitches";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,12 +16,13 @@ const POINTS = [
 export function AuthLayout({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
     <div className="grid min-h-screen grid-cols-1 lg:grid-cols-2">
-      <section className="hidden flex-col justify-between bg-linear-to-br from-[#0f766e] via-[#0b554f] to-[#052b29] p-14 text-white lg:flex">
-        <p className="flex items-center gap-3 text-2xl font-bold">
+      <section className="relative hidden flex-col justify-between bg-sidebar p-14 pr-40 text-white lg:flex">
+        <div className="absolute inset-y-0 right-0 w-24 border-l-2 border-[#f0c9c4]/40 text-[#f0c9c4]"><Stitches size={6} /></div>
+        <p className="flex items-center gap-3 font-display text-3xl font-bold">
           <Warehouse className="size-8" /> StockFlow
         </p>
         <div>
-          <h1 className="max-w-lg text-5xl leading-tight font-extrabold tracking-tight">Orders you can trust, even on a bad day.</h1>
+          <h1 className="max-w-lg text-5xl leading-tight font-bold">Orders you can trust, even on a bad day.</h1>
           <ul className="mt-10 flex flex-col gap-6">
             {POINTS.map(({ icon: Icon, title: point, text }) => (
               <li key={point} className="flex items-center gap-4">
@@ -40,7 +42,7 @@ export function AuthLayout({ title, description, children }: { title: string; de
 
       <main className="flex flex-col items-center justify-center bg-card p-8">
         <div className="w-full max-w-md">
-          <h2 className="text-4xl font-extrabold tracking-tight">{title}</h2>
+          <h2 className="text-4xl font-bold">{title}</h2>
           <p className="mt-2 mb-8 text-muted-foreground">{description}</p>
           {children}
         </div>
@@ -100,7 +102,7 @@ export const NEW_PASSWORD = { autoComplete: "new-password", minLength: 8, maxLen
 
 export function SubmitButton({ busy, label, busyLabel }: { busy: boolean; label: string; busyLabel: string }) {
   return (
-    <Button disabled={busy} className="mt-2 h-13 rounded-full bg-sidebar text-base font-bold hover:bg-sidebar-active">
+    <Button disabled={busy} className="mt-2 h-13 text-base font-bold">
       {busy ? busyLabel : label}
       <ArrowRight />
     </Button>

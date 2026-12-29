@@ -16,7 +16,7 @@ the first page can take a minute, and everything entered is erased when it start
 Actions. A modular monolith with one database; queues are tables in it. A web page in React and
 TypeScript (Vite, TanStack Query, Tailwind CSS) uses the same API as any other client.
 
-![The order list of a demo company, with what needs attention above it](docs/images/orders.png)
+![The orders of a demo company on a board, one column for each stage, with what needs attention above it](docs/images/orders.png)
 
 | | |
 |---|---|
@@ -171,7 +171,7 @@ docker compose run --rm tests
 
 Concurrency, recovery after killed workers, provider failures, access for every endpoint, hostile
 input, secrets. The tests use their own database (`stockflow_test`) and erase it. At the end of 2026 there are 524
-for the backend and 107 for the web page (`npm test`).
+for the backend and 109 for the web page (`npm test`).
 
 On every push, [CI](.github/workflows/ci.yml) checks the code with Ruff and Oxlint, runs both, starts the whole stack and places an order, restores a
 backup into an empty installation, repeats the start behind HTTPS, runs the demo image with the memory of a free host,
@@ -303,6 +303,8 @@ The later parts went differently: attempt limits, password reset, members, sever
 sessions, logs and metrics, and the assistant (ADR 0021 to 0026, 0028 and 0029). I decided that they should be built, Claude designed
 and wrote them and explained them to me, and I approved the result. In ADR 0027 the choice was mine: Claude set out two
 options, and I kept the stock reserved during an outage.
+
+The look came last. Claude drew three directions; I chose the embroidery and had it combined with the order tickets of another.
 
 I also used Claude in a separate chat to learn concepts I had not met before and to prepare my answers
 to design questions. Many of my proposals took shape in those conversations, so the reasoning is mine
