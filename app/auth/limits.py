@@ -27,6 +27,7 @@ MAILS_PER_CLIENT = 20  # registering, a new confirmation email, a forgotten pass
 INVITATION_WINDOW = timedelta(days=1)
 INVITATIONS_PER_COMPANY = 50
 COMPANIES_PER_PERSON = 5  # new ones, a day
+CODES_PER_CLIENT = 20  # an hour, the assistant's access code
 QUESTIONS_PER_PERSON = 20  # to the assistant, a day
 QUESTIONS_PER_COMPANY = 30
 
@@ -105,8 +106,13 @@ def count_company(db: Session, user_id: int) -> None:
     _count(db, [(_key("company", user_id), COMPANIES_PER_PERSON)], INVITATION_WINDOW)
 
 
+def count_code(db: Session, request: Request) -> None:
+    """Guesses of the assistant's access code, and right ones too."""
+    _count(db, [(_key("assistant-code", client_of(request)), CODES_PER_CLIENT)], MAIL_WINDOW)
+
+
 def count_question(db: Session, user_id: int, organization_id: int) -> None:
-    """Every question costs money, and in the public demo anyone can make accounts and companies: so also a limit for
+    """Every question costs money or a part of the free allowance, and in the public demo anyone can make accounts and companies: so also a limit for
     the whole installation."""
     everyone = int(os.environ.get("ASSISTANT_QUESTIONS_PER_DAY", "50"))
     _count(db, [(_key("question-user", user_id), QUESTIONS_PER_PERSON), (_key("question-company", organization_id), QUESTIONS_PER_COMPANY),

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,7 @@ class QuestionIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     question: str = Field(min_length=3, max_length=500)
+    code: str = Field("", max_length=100)
 
 
 @router.get("/forecast")
@@ -24,13 +25,18 @@ def forecast(
     db: Session = Depends(get_db),
 ):
     """Works without a language model: these numbers are ours."""
-    return {"items": numbers.running_out(db, membership.organization_id, within_days), "can_ask": service.configured()}
+    return {"items": numbers.running_out(db, membership.organization_id, within_days), "can_ask": service.configured(),
+            "needs_code": not service.right_code("")}
 
 
 @router.post("/questions")
-def ask(data: QuestionIn, membership: Membership = Depends(current_membership), db: Session = Depends(get_db)):
+def ask(data: QuestionIn, request: Request, membership: Membership = Depends(current_membership), db: Session = Depends(get_db)):
     if not service.configured():
         raise HTTPException(409, "Questions are not set up on this server. The forecast works without them.")
+    if not service.right_code(""):
+        limits.count_code(db, request)  # before the check, so guesses sent together are all counted
+        if not service.right_code(data.code):
+            raise HTTPException(403, "This access code is not right.")
     limits.count_question(db, membership.user_id, membership.organization_id)  # also ends the transaction
     db.close()  # the connection goes back to the pool before the slow part (docs/incidents/0001)
     try:

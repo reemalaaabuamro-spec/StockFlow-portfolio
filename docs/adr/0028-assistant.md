@@ -1,6 +1,6 @@
 # ADR 0028: an assistant that explains numbers and cannot do anything else
 
-Date: 2026-12-28. Status: accepted.
+Date: 2026-12-28. Status: accepted. The provider is now a setting: [ADR 0029](0029-any-provider-for-the-assistant.md).
 
 ## Decision
 

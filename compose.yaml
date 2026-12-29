@@ -12,8 +12,10 @@ x-app: &app
   environment: &env
     DB_HOST: db
     LOG_FORMAT: json
-    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}  # empty: the assistant shows the forecast only (ADR 0028)
+    ASSISTANT_API_KEY: ${ASSISTANT_API_KEY:-}  # empty: the assistant shows the forecast only (ADR 0028)
+    ASSISTANT_URL: ${ASSISTANT_URL:-}
     ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
+    ASSISTANT_ACCESS_CODE: ${ASSISTANT_ACCESS_CODE:-}
     METRICS_TOKEN: ${STOCKFLOW_METRICS_TOKEN:-}  # empty: GET /metrics does not exist
     SECRET_KEY: ${STOCKFLOW_SECRET_KEY:-}
     PAYMENT_WEBHOOK_SECRET: ${STOCKFLOW_WEBHOOK_SECRET:-}
