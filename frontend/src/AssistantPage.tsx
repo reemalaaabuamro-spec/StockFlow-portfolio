@@ -24,6 +24,8 @@ const TITLES: Record<string, string> = {
   products_running_out: "Products running out",
   stock_of_products: "Stock",
   best_sellers: "Best sellers",
+  sales_and_deliveries: "Sales and deliveries",
+  latest_orders: "Latest orders",
 };
 const COLUMNS: Record<string, string> = {
   sku: "SKU",
@@ -33,6 +35,14 @@ const COLUMNS: Record<string, string> = {
   days_left: "Days left",
   runs_out_on: "Runs out on",
   sold: "Sold",
+  period: "Period",
+  orders: "Orders",
+  sales_amount: "Value",
+  pieces_sold: "Pieces sold",
+  pieces_received: "Pieces received",
+  order: "Order",
+  status: "Status",
+  created_utc: "Created (UTC)",
 };
 
 interface Message {
@@ -41,7 +51,7 @@ interface Message {
   used?: Answer["used"];
 }
 
-const IDEAS = ["Which products may run out next week?", "شو أكتر منتج بينباع عندي؟", "Give me an idea to sell more"];
+const IDEAS = ["Which products may run out next week?", "كيف البيع عندي اليوم؟", "Give me an idea to sell more"];
 
 export function AssistantPage() {
   const [days, setDays] = useState("7");
@@ -216,8 +226,8 @@ function Rows({ rows, label }: { rows: Row[]; label: string }) {
         </TableRow>
       </TableHeader>
       <TableBody>
-        {rows.map((row) => (
-          <TableRow key={row.sku}>
+        {rows.map((row, i) => (
+          <TableRow key={i}>
             {columns.map((name) => (
               <TableCell key={name} className={typeof row[name] === "number" ? "text-right tabular-nums" : ""}>{row[name]}</TableCell>
             ))}
