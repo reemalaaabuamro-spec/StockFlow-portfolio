@@ -10,22 +10,25 @@ import { QUIET_DASHBOARD, signIn, stubApi } from "./testing";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const CHAIR = { sku: "C-1", name: "Chair", on_hand: 10, sold_per_day: 2, days_left: 5, runs_out_on: "2026-12-30" };
+const RUG = { sku: "R-1", name: "Rug", on_hand: 90, sold_per_day: 0.1, days_left: 900, runs_out_on: null };
+let sells: unknown[];
 let canAsk: boolean;
 let needsCode: boolean;
 let reply: () => Response;
 let asked: unknown[];
 
 beforeEach(() => {
+  sells = [CHAIR, RUG];
   canAsk = true;
   needsCode = false;
   asked = [];
   reply = () => json({ answer: "Chairs last <b>five</b> days.", used: [{ tool: "products_running_out", rows: [CHAIR] }] });
   stubApi(async (url: string, init: RequestInit) => {
-    const { pathname, searchParams } = new URL(url);
+    const { pathname } = new URL(url);
     if (pathname === "/auth/login") return json({ access_token: "t" });
     if (pathname === "/me") return json({ id: 1, name: "Reem", email: "a@noor.example.com", role: "employee", organization: { id: 1, name: "Noor" } });
     if (pathname === "/dashboard") return json(QUIET_DASHBOARD);
-    if (pathname === "/assistant/forecast") return json({ items: searchParams.get("within_days") === "7" ? [CHAIR] : [], can_ask: canAsk, needs_code: needsCode });
+    if (pathname === "/assistant/forecast") return json({ items: sells, can_ask: canAsk, needs_code: needsCode });
     if (pathname === "/assistant/questions") {
       asked.push(JSON.parse(init.body as string));
       return reply();
@@ -94,12 +97,20 @@ test("an idea is sent with one click", async () => {
 
 test("without a model the forecast is still there", async () => {
   canAsk = false;
-  const user = await open();
+  await open();
   expect(within(await screen.findByRole("table", { name: "Forecast" })).getByText("Chair")).toBeTruthy();
   expect(screen.getByText(/not set up here/)).toBeTruthy();
   expect(screen.queryByLabelText("Message")).toBeNull();
-  await user.selectOptions(screen.getByLabelText("Runs out within"), "30");
-  expect(await screen.findByText("Nothing runs out in this time")).toBeTruthy();
+  const [, chair, rug] = within(screen.getByRole("table", { name: "Forecast" })).getAllByRole("row");
+  expect(chair!.textContent).toContain("Order now");
+  expect(rug!.textContent).toContain("In more than a year");
+  expect(rug!.textContent).toContain("Enough");
+});
+
+test("before the first sale the forecast says why it is empty", async () => {
+  sells = [];
+  await open();
+  expect(await screen.findByText("Nothing sold in the last four weeks")).toBeTruthy();
 });
 
 test("an access code is asked for where one is needed", async () => {

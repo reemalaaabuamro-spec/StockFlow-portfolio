@@ -170,8 +170,8 @@ docker compose run --rm tests
 ```
 
 Concurrency, recovery after killed workers, provider failures, access for every endpoint, hostile
-input, secrets. The tests use their own database (`stockflow_test`) and erase it. At the end of 2026 there are 538
-for the backend and 111 for the web page (`npm test`).
+input, secrets. The tests use their own database (`stockflow_test`) and erase it. At the end of 2026 there are 539
+for the backend and 112 for the web page (`npm test`).
 
 On every push, [CI](.github/workflows/ci.yml) checks the code with Ruff and Oxlint, runs both, starts the whole stack and places an order, restores a
 backup into an empty installation, repeats the start behind HTTPS, runs the demo image with the memory of a free host,

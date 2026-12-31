@@ -93,6 +93,14 @@ def test_the_forecast_divides_what_is_left_by_what_sells_in_a_day(client, noor):
     assert 9.9 <= chair["days_left"] <= 10
 
 
+def test_the_page_shows_how_long_every_product_that_sells_lasts(client, noor):
+    """Also when nothing runs out soon. Ten thousand years of stock have no date."""
+    sql("UPDATE stock SET quantity = 4000000 WHERE product_id = (SELECT id FROM products WHERE sku = 'TABLE')")
+    chair, table = client.get("/assistant/forecast", headers=noor).json()["items"]  # the lamp never sold
+    assert (chair["sku"], table["sku"]) == ("CHAIR", "TABLE")
+    assert chair["runs_out_on"] and table["days_left"] > 3_900_000 and table["runs_out_on"] is None
+
+
 def test_orders_that_failed_or_are_old_are_no_sales(client, noor):
     sql("UPDATE orders SET status = 'payment_failed'")
     assert forecast(client, noor, days=90) == []

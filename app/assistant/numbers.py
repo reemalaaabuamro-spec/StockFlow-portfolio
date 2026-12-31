@@ -6,7 +6,7 @@ Each function takes the company from its caller, never from the model.
 from datetime import date, datetime, time, timedelta
 from math import floor
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from app.catalog.models import Product
@@ -44,8 +44,9 @@ def _now(db: Session):
     return db.scalar(select(func.localtimestamp()))  # orders.created_at has no zone; the connection is in UTC
 
 
-def running_out(db: Session, organization_id: int, within_days: int = 7) -> list[dict]:
-    """Products that are gone within so many days if they go on selling as they did, the most urgent first."""
+def running_out(db: Session, organization_id: int, within_days: int | None = None) -> list[dict]:
+    """How long products last if they go on selling as they did, the most urgent first. With within_days only those
+    that are gone by then."""
     now = _now(db)
     first = db.scalar(select(func.min(Order.created_at)).where(
         Order.organization_id == organization_id, Order.created_at >= now - timedelta(days=LOOK_BACK)))
@@ -59,7 +60,7 @@ def running_out(db: Session, organization_id: int, within_days: int = 7) -> list
         .join(sold, sold.c.product_id == Product.id)
         .outerjoin(on_hand, on_hand.c.product_id == Product.id)
         .where(Product.organization_id == organization_id, Product.deleted_at.is_(None),
-               left * days <= within_days * sold.c.sold)
+               true() if within_days is None else left * days <= within_days * sold.c.sold)
         .order_by(left * 1.0 / sold.c.sold, Product.id)
         .limit(MOST_ROWS)
     )
@@ -69,7 +70,9 @@ def running_out(db: Session, organization_id: int, within_days: int = 7) -> list
         days_left = float(quantity) * days / float(pieces)
         result.append({
             "sku": sku, "name": name, "on_hand": int(quantity), "sold_per_day": round(float(pieces) / days, 2),
-            "days_left": floor(days_left * 10) / 10, "runs_out_on": (today + timedelta(days=floor(days_left))).isoformat(),
+            "days_left": floor(days_left * 10) / 10,
+            # Further ahead a date would only pretend to know, and at some point there is none.
+            "runs_out_on": (today + timedelta(days=floor(days_left))).isoformat() if days_left <= 365 else None,
         })
     return result
 

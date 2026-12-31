@@ -30,11 +30,11 @@ class QuestionIn(BaseModel):
 
 @router.get("/forecast")
 def forecast(
-    within_days: int = Query(7, ge=1, le=90),
+    within_days: int | None = Query(None, ge=1, le=90),
     membership: Membership = Depends(current_membership),
     db: Session = Depends(get_db),
 ):
-    """Works without a language model: these numbers are ours."""
+    """How long the stock of every product that sells will last. Works without a language model: these numbers are ours."""
     return {"items": numbers.running_out(db, membership.organization_id, within_days), "can_ask": service.configured(),
             "needs_code": not service.right_code("")}
 
