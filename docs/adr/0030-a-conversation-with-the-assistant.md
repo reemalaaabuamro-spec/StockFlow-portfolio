@@ -13,6 +13,8 @@ from their phones: write anything, get an answer, go on.
 - **A chat.** The browser keeps the conversation and sends the last 10 messages with each new one. The server stores nothing. A
   visitor can make up the assistant's part too; that wins nothing, because the tools decide what can be read, not the words.
 - **Also general questions.** Facts about the shop still have to come from the tools, and those rows are shown under the answer.
+- **Sales and deliveries, and the latest orders** became tools after the owner's first real question, "how is business today?", which the
+  assistant could not answer. Our code adds up the periods (today, yesterday, this week and the one before, four weeks); the model only compares.
 - **No access code on the demo.** That needs a provider whose agreement allows public visitors, so the demo's instructions moved from
   Gemini to Groq ([setup](../deploy.md)). The code stays possible for keys that need it.
 - **Several models** in `ASSISTANT_MODEL`: the next is asked when one is busy, used up, or wrote a call its provider refuses.
@@ -29,6 +31,9 @@ from their phones: write anything, get an answer, go on.
 - The rows of earlier answers are not sent again; the model looks them up again when it needs them.
 - One visitor with many addresses can use up the day for everyone.
 - Answers to general questions come from the model's memory and can be wrong or old. The page says so.
+
+- A day begins at midnight UTC, not where the shop is.
+- Adding up the periods took about 0.2 s for a company with 200,000 orders and 500,000 deliveries (measured once on the development machine).
 
 ## Evidence
 

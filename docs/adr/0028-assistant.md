@@ -8,7 +8,8 @@ A page answers "which products may run out next week?". The work is divided:
 
 - **Our code calculates.** What is left divided by what sold in a day over the last four weeks
   (`app/assistant/numbers.py`). The forecast is on the page without any language model.
-- **The model explains.** It gets three tools that read (products running out, stock of a product, best sellers) and writes a few
+- **The model explains.** It gets tools that read (products running out, stock of a product, best sellers, and since
+  [ADR 0030](0030-a-conversation-with-the-assistant.md) sales and deliveries and the latest orders) and writes a few
   sentences. The rows it was given are shown next to its words, so a person can compare.
 
 ## Why a prompt injection does not reach another company
@@ -38,9 +39,10 @@ What the model writes is not trusted either: the page shows it as plain text, ne
 
 - The forecast knows no seasons, offers or deliveries on their way. A product without sales in four weeks is not in it. A company younger
   than a week is counted as if its sales had taken a week.
-- The model can still misread a row; that is why the rows are shown. The quality of real answers has not been measured: no key was
-  used while building this, and the tests play the model's part.
-- The question, product names, SKUs and quantities go to the provider of the model. No emails, prices or orders do.
+- The model can still misread a row; that is why the rows are shown. The quality of real answers has not been measured; the
+  tests play the model's part.
+- The question, product names, SKUs, quantities, and the number, status, time and value of orders go to the provider of the model.
+  No names or emails of people do.
 - The forecast takes about 0.2 s for a company with 200,000 orders in four weeks (20,000 products, measured once on the development machine).
 
 ## Evidence

@@ -3,7 +3,7 @@
 Each function takes the company from its caller, never from the model.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from math import floor
 
 from sqlalchemy import func, or_, select
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.catalog.models import Product
 from app.catalog.routes import like_pattern
-from app.inventory.models import Stock
+from app.inventory.models import Stock, StockMovement
 from app.orders.models import Order, OrderItem
 
 LOOK_BACK = 28  # days: four whole weeks, so that a quiet weekend weighs the same for every product
@@ -99,3 +99,43 @@ def best_sellers(db: Session, organization_id: int, days: int = LOOK_BACK) -> li
         .limit(10)
     )
     return [{"sku": sku, "name": name, "sold": int(pieces)} for sku, name, pieces in rows]
+
+
+def activity(db: Session, organization_id: int) -> list[dict]:
+    """Orders, sales and deliveries of whole periods, so that nobody has to add up or compare days by themselves.
+
+    A day begins at midnight UTC."""
+    today = _now(db).date()
+    since = datetime.combine(today - timedelta(days=LOOK_BACK - 1), time())
+    ours = (Order.organization_id == organization_id, Order.created_at >= since, Order.status != "payment_failed")
+    day = func.date(Order.created_at)
+    orders = {d: (count, amount) for d, count, amount in db.execute(
+        select(day, func.count(), func.sum(Order.total_amount)).where(*ours).group_by(day))}
+    sold = {d: pieces for d, pieces in db.execute(
+        select(day, func.sum(OrderItem.quantity)).join(OrderItem, OrderItem.order_id == Order.id).where(*ours).group_by(day))}
+    day = func.date(StockMovement.created_at)
+    received = {d: pieces for d, pieces in db.execute(
+        select(day, func.sum(StockMovement.change))
+        .where(StockMovement.organization_id == organization_id, StockMovement.created_at >= since, StockMovement.reason == "receipt")
+        .group_by(day))}
+    result = []
+    for period, first, last in (("today", 0, 0), ("yesterday", 1, 1), ("last 7 days", 0, 6), ("the 7 days before", 7, 13),
+                                (f"last {LOOK_BACK} days", 0, LOOK_BACK - 1)):
+        days = [today - timedelta(days=ago) for ago in range(first, last + 1)]
+        result.append({
+            "period": period, "orders": sum(orders.get(d, (0, 0))[0] for d in days),
+            "sales_amount": float(sum(orders.get(d, (0, 0))[1] for d in days)),
+            "pieces_sold": int(sum(sold.get(d, 0) for d in days)), "pieces_received": int(sum(received.get(d, 0) for d in days)),
+        })
+    return result
+
+
+def latest_orders(db: Session, organization_id: int, count: int = 10) -> list[dict]:
+    rows = db.execute(
+        select(Order.id, Order.status, Order.total_amount, Order.created_at)
+        .where(Order.organization_id == organization_id)
+        .order_by(Order.created_at.desc(), Order.id.desc())
+        .limit(count)
+    )
+    return [{"order": number, "status": status, "sales_amount": float(amount), "created_utc": created.strftime("%Y-%m-%d %H:%M")}
+            for number, status, amount, created in rows]
