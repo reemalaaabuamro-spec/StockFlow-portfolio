@@ -1,3 +1,5 @@
+from typing import Annotated, Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
@@ -11,10 +13,18 @@ from app.db import get_db
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
 
+class Said(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=2000)
+
+
 class QuestionIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    question: str = Field(min_length=3, max_length=500)
+    question: str = Field(min_length=1, max_length=500)
+    history: Annotated[list[Said], Field(max_length=10)] = []  # what was said before, the oldest first
     code: str = Field("", max_length=100)
 
 
@@ -37,9 +47,9 @@ def ask(data: QuestionIn, request: Request, membership: Membership = Depends(cur
         limits.count_code(db, request)  # before the check, so guesses sent together are all counted
         if not service.right_code(data.code):
             raise HTTPException(403, "This access code is not right.")
-    limits.count_question(db, membership.user_id, membership.organization_id)  # also ends the transaction
+    limits.count_question(db, request, membership.user_id, membership.organization_id)  # also ends the transaction
     db.close()  # the connection goes back to the pool before the slow part (docs/incidents/0001)
     try:
-        return service.ask(membership.organization_id, data.question)
+        return service.ask(membership.organization_id, data.question, [said.model_dump() for said in data.history])
     except service.Unavailable as reason:
         raise HTTPException(503, str(reason)) from reason

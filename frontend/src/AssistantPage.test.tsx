@@ -54,17 +54,42 @@ async function open() {
   return user;
 }
 
-test("the answer is plain text, marked as AI, next to the numbers it was given", async () => {
+const say = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
+  await user.type(await screen.findByLabelText("Message"), text);
+  await user.click(screen.getByRole("button", { name: "Send" }));
+};
+
+test("the answer is plain text in the conversation, with the numbers it was given", async () => {
   const user = await open();
-  await user.type(await screen.findByLabelText("Ask about stock and sales"), "What runs out?");
-  expect(screen.getByText(/Do not type private information/)).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Ask" }));
-  const answer = await screen.findByRole("region", { name: "Answer" });
-  expect(within(answer).getByText("Chairs last <b>five</b> days.")).toBeTruthy(); // not HTML
-  expect(within(answer).getByText(/Written by AI/)).toBeTruthy();
-  expect(within(within(answer).getByRole("table", { name: "Products running out" })).getByText("C-1")).toBeTruthy();
-  expect(asked).toEqual([{ question: "What runs out?", code: "" }]);
+  await say(user, "What runs out?");
+  const chat = screen.getByRole("log", { name: "Conversation" });
+  expect(await within(chat).findByText("Chairs last <b>five</b> days.")).toBeTruthy(); // not HTML
+  expect(within(chat).getByText("What runs out?")).toBeTruthy();
+  expect(within(within(chat).getByRole("table", { name: "Products running out", hidden: true })).getByText("C-1")).toBeTruthy();
+  expect(screen.getByText(/do not type private information/)).toBeTruthy();
   expect(screen.queryByLabelText("Access code")).toBeNull();
+});
+
+test("a second message carries what was said before, and a new chat forgets it", async () => {
+  const user = await open();
+  await say(user, "What runs out?");
+  await screen.findByText(/Chairs last/);
+  await user.type(screen.getByLabelText("Message"), "And then?{Enter}");
+  await vi.waitFor(() => expect(asked).toHaveLength(2));
+  expect(asked).toEqual([
+    { question: "What runs out?", code: "", history: [] },
+    { question: "And then?", code: "", history: [{ role: "user", content: "What runs out?" }, { role: "assistant", content: "Chairs last <b>five</b> days." }] },
+  ]);
+  await vi.waitFor(() => expect(screen.getAllByText(/Chairs last/)).toHaveLength(2));
+  await user.click(screen.getByRole("button", { name: "New chat" }));
+  expect(screen.queryByText("What runs out?")).toBeNull();
+});
+
+test("an idea is sent with one click", async () => {
+  const user = await open();
+  await user.click(await screen.findByRole("button", { name: "Which products may run out next week?" }));
+  await screen.findByText(/Chairs last/);
+  expect(asked).toHaveLength(1);
 });
 
 test("without a model the forecast is still there", async () => {
@@ -72,7 +97,7 @@ test("without a model the forecast is still there", async () => {
   const user = await open();
   expect(within(await screen.findByRole("table", { name: "Forecast" })).getByText("Chair")).toBeTruthy();
   expect(screen.getByText(/not set up here/)).toBeTruthy();
-  expect(screen.queryByLabelText("Ask about stock and sales")).toBeNull();
+  expect(screen.queryByLabelText("Message")).toBeNull();
   await user.selectOptions(screen.getByLabelText("Runs out within"), "30");
   expect(await screen.findByText("Nothing runs out in this time")).toBeTruthy();
 });
@@ -80,19 +105,18 @@ test("without a model the forecast is still there", async () => {
 test("an access code is asked for where one is needed", async () => {
   needsCode = true;
   const user = await open();
-  await user.type(await screen.findByLabelText("Ask about stock and sales"), "What runs out?");
+  await user.type(await screen.findByLabelText("Access code"), "olive");
   expect(document.querySelector("input[type=password]")).toBeNull(); // or the browser fills the form like a login
-  await user.type(screen.getByLabelText("Access code"), "olive");
-  await user.click(screen.getByRole("button", { name: "Ask" }));
-  await screen.findByRole("region", { name: "Answer" });
-  expect(asked).toEqual([{ question: "What runs out?", code: "olive" }]);
+  await say(user, "What runs out?");
+  await screen.findByText(/Chairs last/);
+  expect(asked).toEqual([{ question: "What runs out?", code: "olive", history: [] }]);
 });
 
-test("a question that fails says why and leaves the forecast", async () => {
+test("a message that fails says why and goes back to the box, to be sent again", async () => {
   reply = () => json({ detail: "The assistant did not answer. Try again." }, 503);
   const user = await open();
-  await user.type(await screen.findByLabelText("Ask about stock and sales"), "What runs out?");
-  await user.click(screen.getByRole("button", { name: "Ask" }));
+  await say(user, "What runs out?");
   expect(await screen.findByText(/did not answer/)).toBeTruthy();
+  expect((screen.getByLabelText("Message") as HTMLInputElement).value).toBe("What runs out?");
   expect(screen.getByRole("table", { name: "Forecast" })).toBeTruthy();
 });

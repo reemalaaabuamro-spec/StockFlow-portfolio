@@ -28,8 +28,8 @@ INVITATION_WINDOW = timedelta(days=1)
 INVITATIONS_PER_COMPANY = 50
 COMPANIES_PER_PERSON = 5  # new ones, a day
 CODES_PER_CLIENT = 20  # an hour, the assistant's access code
-QUESTIONS_PER_PERSON = 20  # to the assistant, a day
-QUESTIONS_PER_COMPANY = 30
+QUESTIONS_PER_PERSON = 30  # to the assistant, a day, from one client: visitors of the demo share its accounts
+QUESTIONS_PER_COMPANY = 100
 
 
 def client_of(request: Request) -> str:
@@ -111,9 +111,10 @@ def count_code(db: Session, request: Request) -> None:
     _count(db, [(_key("assistant-code", client_of(request)), CODES_PER_CLIENT)], MAIL_WINDOW)
 
 
-def count_question(db: Session, user_id: int, organization_id: int) -> None:
-    """Every question costs money or a part of the free allowance, and in the public demo anyone can make accounts and companies: so also a limit for
-    the whole installation."""
-    everyone = int(os.environ.get("ASSISTANT_QUESTIONS_PER_DAY", "50"))
-    _count(db, [(_key("question-user", user_id), QUESTIONS_PER_PERSON), (_key("question-company", organization_id), QUESTIONS_PER_COMPANY),
+def count_question(db: Session, request: Request, user_id: int, organization_id: int) -> None:
+    """Every question costs money or a part of the free allowance, and in the public demo anyone can make accounts and
+    companies: so also a limit for the whole installation."""
+    everyone = int(os.environ.get("ASSISTANT_QUESTIONS_PER_DAY", "100"))
+    _count(db, [(_key("question-user", user_id, client_of(request)), QUESTIONS_PER_PERSON),
+                (_key("question-company", organization_id), QUESTIONS_PER_COMPANY),
                 (_key("question"), everyone)], INVITATION_WINDOW)

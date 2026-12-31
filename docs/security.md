@@ -79,7 +79,7 @@ Not removed one at a time: what CI itself does (the scans, HTTPS).
 | Passwords or tokens in logs | masking of every log record | `::test_passwords_and_tokens_are_masked_in_log_messages`, `::test_the_access_log_still_works_and_masks_the_query` |
 | The assistant is talked into reading another company, or changing something | the company comes from the session; no tool has a parameter for it, and none writes ([ADR 0028](adr/0028-assistant.md)) | `test_assistant.py::test_a_model_that_was_talked_into_it_still_reads_one_company` |
 | What a language model writes runs in the page | shown as plain text | `AssistantPage.test.tsx` |
-| Strangers use the assistant's free key, against its terms | an access code; 20 tries an hour for each client | `test_assistant.py::test_with_an_access_code_only_those_who_have_it_can_ask` |
+| Strangers use a key whose terms do not allow them | an optional access code; 20 tries an hour for each client | `test_assistant.py::test_with_an_access_code_only_those_who_have_it_can_ask` |
 | Questions to the model run up a bill | limits per person, company and installation, counted before the call; rounds and tokens per question | `test_assistant.py::test_questions_are_limited`, `::test_a_question_cannot_go_on_for_ever` |
 | A forged log line (line break, or a made-up request id) | one JSON object per line; an id from outside is kept only if it is 8 to 64 letters, digits, `-` or `_` | `test_observe.py::test_a_line_break_cannot_forge_a_second_line`, `::test_an_id_from_outside_is_kept_only_when_it_is_harmless` |
 | The numbers about all companies being read by a user | `GET /metrics` has a token of its own; without one configured it does not exist | `test_observe.py::test_the_numbers_are_for_the_operator_only` |
