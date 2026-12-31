@@ -2889,8 +2889,17 @@
           "question": {
             "type": "string",
             "maxLength": 500,
-            "minLength": 3,
+            "minLength": 1,
             "title": "Question"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/Said"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "History",
+            "default": []
           },
           "code": {
             "type": "string",
@@ -3056,6 +3065,31 @@
           "role"
         ],
         "title": "RoleIn"
+      },
+      "Said": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Content"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "Said"
       },
       "SupplierIn": {
         "properties": {
