@@ -274,9 +274,11 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
   order list before reordering.
 - The web page cannot list past CSV imports, because the API has no such endpoint. An import is reachable
   only by its address (`/import?job=3`).
-- No monitoring, request ids or alerts; backups are made by hand
-  ([how](docs/backup.md)); only the [demo](docs/deploy.md) is online, not a real installation.
-- Not built: expiry of reservations, linting in CI.
+- Logs, request ids and metrics exist, but nothing collects them or sends an alert
+  ([ADR 0026](docs/adr/0026-observability.md)). Backups are made by hand ([how](docs/backup.md)). Only the
+  [demo](docs/deploy.md) is online, not a real installation.
+- An unpaid reservation ends after 30 minutes, but only when the payment provider confirms that nothing was charged. While
+  the provider is down it waits, on purpose ([ADR 0027](docs/adr/0027-stock-during-an-outage.md)).
 - Payments and shipping are simulated. All data is synthetic.
 
 ## Lessons
