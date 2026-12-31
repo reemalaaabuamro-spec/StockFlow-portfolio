@@ -142,6 +142,7 @@ def test_the_latest_orders_come_newest_first(client, noor, model):
     model.script = [("latest_orders", {"count": 20}), "Two."]
     [used] = ask(client, noor).json()["used"]
     assert [(row["status"], row["sales_amount"]) for row in used["rows"]] == [("payment_failed", 280.0), ("payment_pending", 280.0)]
+    assert model.told().endswith(service.NO_CURRENCY)  # else the model makes one up
     model.script = [("latest_orders", {"count": 1}), "One."]
     assert ask(client, noor).json()["used"][0]["rows"] == used["rows"][:1]
 
