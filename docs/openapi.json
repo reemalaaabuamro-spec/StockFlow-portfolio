@@ -2067,7 +2067,7 @@
           "assistant"
         ],
         "summary": "Forecast",
-        "description": "Works without a language model: these numbers are ours.",
+        "description": "How long the stock of every product that sells will last. Works without a language model: these numbers are ours.",
         "operationId": "forecast_assistant_forecast_get",
         "security": [
           {
@@ -2080,10 +2080,16 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer",
-              "maximum": 90,
-              "minimum": 1,
-              "default": 7,
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 90,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Within Days"
             }
           }

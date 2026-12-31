@@ -15,6 +15,9 @@ from their phones: write anything, get an answer, go on.
 - **Also general questions.** Facts about the shop still have to come from the tools, and those rows are shown under the answer.
 - **Sales and deliveries, and the latest orders** became tools after the owner's first real question, "how is business today?", which the
   assistant could not answer. Our code adds up the periods (today, yesterday, this week and the one before, four weeks); the model only compares.
+- **Amounts come with a note that they have no currency.** The first real answers called the same amounts riyals and dollars. One also
+  called today "the same as yesterday" when yesterday was 0, so the model now thinks longer (`reasoning_effort` medium) and is told how to
+  compare. Neither is a guarantee: the rows stay under every answer.
 - **No access code on the demo.** That needs a provider whose agreement allows public visitors, so the demo's instructions moved from
   Gemini to Groq ([setup](../deploy.md)). The code stays possible for keys that need it.
 - **Several models** in `ASSISTANT_MODEL`: the next is asked when one is busy, used up, or wrote a call its provider refuses.

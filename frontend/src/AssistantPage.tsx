@@ -2,18 +2,26 @@ import { useMutation } from "@tanstack/react-query";
 import { SendHorizontal, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { EmptyState } from "@/components/EmptyState";
-import { NativeSelect } from "@/components/NativeSelect";
 import { PageHeader } from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/TableSkeleton";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ErrorMessage } from "./ErrorMessage";
 import { useApi, useApiQuery } from "./session";
 
-type Row = Record<string, string | number>;
+type Row = Record<string, string | number | null>;
+
+interface Lasting {
+  sku: string;
+  name: string;
+  on_hand: number;
+  sold_per_day: number;
+  days_left: number;
+  runs_out_on: string | null; // null: more than a year
+}
 
 interface Answer {
   answer: string;
@@ -54,9 +62,8 @@ interface Message {
 const IDEAS = ["Which products may run out next week?", "كيف البيع عندي اليوم؟", "Give me an idea to sell more"];
 
 export function AssistantPage() {
-  const [days, setDays] = useState("7");
-  const forecast = useApiQuery<{ items: Row[]; can_ask: boolean; needs_code: boolean }>(["forecast", days], `/assistant/forecast?within_days=${days}`);
-  // Kept while another period loads, so that the conversation does not disappear.
+  const forecast = useApiQuery<{ items: Lasting[]; can_ask: boolean; needs_code: boolean }>(["forecast"], "/assistant/forecast");
+  // Kept while the forecast loads again, so that the conversation does not disappear.
   const [canAsk, setCanAsk] = useState<boolean>();
   const [needsCode, setNeedsCode] = useState(false);
   if (forecast.data && forecast.data.can_ask !== canAsk) setCanAsk(forecast.data.can_ask);
@@ -72,30 +79,56 @@ export function AssistantPage() {
       <Card>
         <CardContent className="flex flex-col gap-4">
           <div>
-            <h2 className="text-xl font-bold">What may run out</h2>
-            <p className="text-sm text-muted-foreground">Calculated from your stock and the sales of the last four weeks, without AI.</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Label htmlFor="days">Runs out within</Label>
-            <NativeSelect id="days" value={days} onChange={(e) => setDays(e.target.value)}>
-              <option value="7">7 days</option>
-              <option value="14">14 days</option>
-              <option value="30">30 days</option>
-              <option value="90">90 days</option>
-            </NativeSelect>
+            <h2 className="text-xl font-bold">How long your stock lasts</h2>
+            <p className="text-sm text-muted-foreground">
+              What is left, divided by what sold in a day over the last four weeks. Calculated without AI, the most urgent first.
+            </p>
           </div>
           {forecast.isError ? (
             <ErrorMessage error={forecast.error} />
           ) : !forecast.data ? (
             <TableSkeleton />
           ) : forecast.data.items.length === 0 ? (
-            <EmptyState icon={Sparkles} title="Nothing runs out in this time" text="Products that were not sold in the last four weeks are not counted." />
+            <EmptyState icon={Sparkles} title="Nothing sold in the last four weeks" text="A product appears here after its first sale." />
           ) : (
-            <Rows rows={forecast.data.items} label="Forecast" />
+            <Forecast items={forecast.data.items} />
           )}
         </CardContent>
       </Card>
     </>
+  );
+}
+
+function Forecast({ items }: { items: Lasting[] }) {
+  return (
+    <Table aria-label="Forecast">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Product</TableHead>
+          <TableHead className="text-right">In stock</TableHead>
+          <TableHead className="text-right">Sold a day</TableHead>
+          <TableHead className="text-right">Days left</TableHead>
+          <TableHead>Runs out on</TableHead>
+          <TableHead />
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {items.map((item) => (
+          <TableRow key={item.sku}>
+            <TableCell><span className="font-semibold">{item.name}</span> <span className="text-sm text-muted-foreground">{item.sku}</span></TableCell>
+            <TableCell className="text-right tabular-nums">{item.on_hand}</TableCell>
+            <TableCell className="text-right tabular-nums">{item.sold_per_day}</TableCell>
+            <TableCell className="text-right tabular-nums">{item.days_left < 10 ? item.days_left : Math.floor(item.days_left)}</TableCell>
+            <TableCell>{item.runs_out_on ?? "In more than a year"}</TableCell>
+            <TableCell className="text-right">
+              {item.days_left <= 7 ? <Badge variant="destructive">Order now</Badge>
+                : item.days_left <= 30 ? <Badge className="bg-thread text-[#2b1a00]">Order soon</Badge>
+                : <Badge variant="secondary">Enough</Badge>}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
@@ -229,7 +262,7 @@ function Rows({ rows, label }: { rows: Row[]; label: string }) {
         {rows.map((row, i) => (
           <TableRow key={i}>
             {columns.map((name) => (
-              <TableCell key={name} className={typeof row[name] === "number" ? "text-right tabular-nums" : ""}>{row[name]}</TableCell>
+              <TableCell key={name} className={typeof row[name] === "number" ? "text-right tabular-nums" : ""}>{row[name] ?? "–"}</TableCell>
             ))}
           </TableRow>
         ))}
