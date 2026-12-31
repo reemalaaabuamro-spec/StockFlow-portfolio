@@ -24,21 +24,24 @@ container makes its own on every start.
   the page shows the link.
 - The registration page does not say that companies are erased; the README does.
 
-## Questions to the assistant, for free
+## The assistant's chat, for free
 
-Without these settings the assistant shows its forecast only. Google's Gemini API has a free allowance that needs no card:
+Without these settings the assistant shows its forecast only. Groq has a free plan that needs no card, and its
+[agreement](https://console.groq.com/docs/legal/services-agreement) (3.1, read 2026-12-31) allows an application to serve its own visitors:
 
-1. Make a key on <https://aistudio.google.com/apikey>. Do not turn on billing for its project: then it cannot cost anything.
-2. On Render, open the service, then **Environment**, and add:
+1. Make an account (18 or older) and a key on <https://console.groq.com/keys>.
+2. On Render, open the service, then **Environment**, and set:
    - `ASSISTANT_API_KEY`: the key. Never put it in the repository.
-   - `ASSISTANT_URL`: `https://generativelanguage.googleapis.com/v1beta/openai`
-   - `ASSISTANT_MODEL`: a model marked "Free of charge" on the [pricing page](https://aistudio.google.com/docs/pricing).
-   - `ASSISTANT_ACCESS_CODE`: a code of your own. **Do not leave it out.** The
-     [terms](https://aistudio.google.com/docs/terms) allow a free key only for users outside the European Economic Area, Switzerland
-     and the United Kingdom, and only for adults. Give the code to nobody else.
-3. Ask a question and compare the answer with the table under it.
+   - `ASSISTANT_URL`: `https://api.groq.com/openai/v1`
+   - `ASSISTANT_MODEL`: `openai/gpt-oss-120b,openai/gpt-oss-20b`. The second is asked when the first is busy or has used up its day.
+   - No `ASSISTANT_ACCESS_CODE`: then every signed-in visitor can ask.
+3. Ask something and compare the answer with "The numbers it was given".
 
-Google may use what is sent with a free key, and people may read it. The demo's data is invented; do not use a free key with real data.
+The free plan has [limits](https://console.groq.com/docs/rate-limits) for each model, and one message takes one to five requests. When they are used up
+the chat says so and works again later.
+
+**A key that may not serve everybody** needs `ASSISTANT_ACCESS_CODE`. Google's free Gemini key is one: its
+[terms](https://aistudio.google.com/docs/terms) exclude users in the European Economic Area, Switzerland and the United Kingdom.
 
 ## Why one container
 

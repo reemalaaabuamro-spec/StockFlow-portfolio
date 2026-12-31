@@ -30,8 +30,8 @@ TypeScript (Vite, TanStack Query, Tailwind CSS) uses the same API as any other c
 - **Catalog:** products with search, suppliers, and CSV import with progress and a file of the rejected rows.
 - **Payment conflicts:** when the provider contradicts itself, an admin decides to continue or cancel the order.
 - **Team:** admin, manager and employee roles; invitations; changing a role or removing a member.
-- **Assistant:** what may run out next week, calculated from stock and sales. With an API key, an AI explains it in
-  words; it can only read, and only the company of the person who asks ([how](docs/adr/0028-assistant.md)).
+- **Assistant:** what may run out next week, calculated from stock and sales. With an API key there is also a chat with an
+  AI; it can only read, and only the company of the person who asks ([how](docs/adr/0030-a-conversation-with-the-assistant.md)).
 - **Accounts:** confirmed email addresses, password reset, several companies per person, logging out on every device.
 
 ## What it guarantees, and where to see it
@@ -170,8 +170,8 @@ docker compose run --rm tests
 ```
 
 Concurrency, recovery after killed workers, provider failures, access for every endpoint, hostile
-input, secrets. The tests use their own database (`stockflow_test`) and erase it. At the end of 2026 there are 524
-for the backend and 109 for the web page (`npm test`).
+input, secrets. The tests use their own database (`stockflow_test`) and erase it. At the end of 2026 there are 534
+for the backend and 111 for the web page (`npm test`).
 
 On every push, [CI](.github/workflows/ci.yml) checks the code with Ruff and Oxlint, runs both, starts the whole stack and places an order, restores a
 backup into an empty installation, repeats the start behind HTTPS, runs the demo image with the memory of a free host,
@@ -239,6 +239,7 @@ The benchmarks are separate from Docker and run on the computer itself:
 | [0027](docs/adr/0027-stock-during-an-outage.md) | Reserved stock waits for the payment provider, however long |
 | [0028](docs/adr/0028-assistant.md) | An assistant that explains numbers and cannot do anything else |
 | [0029](docs/adr/0029-any-provider-for-the-assistant.md) | The assistant works with any provider, also a free one |
+| [0030](docs/adr/0030-a-conversation-with-the-assistant.md) | A conversation with the assistant, open to every visitor |
 
 Incident report: [a burst of orders froze the API](docs/incidents/0001-connection-pool-starvation.md).
 
@@ -273,9 +274,11 @@ Incident report: [a burst of orders froze the API](docs/incidents/0001-connectio
   order list before reordering.
 - The web page cannot list past CSV imports, because the API has no such endpoint. An import is reachable
   only by its address (`/import?job=3`).
-- No monitoring, request ids or alerts; backups are made by hand
-  ([how](docs/backup.md)); only the [demo](docs/deploy.md) is online, not a real installation.
-- Not built: expiry of reservations, linting in CI.
+- Logs, request ids and metrics exist, but nothing collects them or sends an alert
+  ([ADR 0026](docs/adr/0026-observability.md)). Backups are made by hand ([how](docs/backup.md)). Only the
+  [demo](docs/deploy.md) is online, not a real installation.
+- An unpaid reservation ends after 30 minutes, but only when the payment provider confirms that nothing was charged. While
+  the provider is down it waits, on purpose ([ADR 0027](docs/adr/0027-stock-during-an-outage.md)).
 - Payments and shipping are simulated. All data is synthetic.
 
 ## Lessons
@@ -300,7 +303,7 @@ and the measurement scripts. For the major parts of the core (orders, payments, 
 it explained the problem first, I proposed a design, it challenged the design, and we implemented what we agreed on.
 
 The later parts went differently: attempt limits, password reset, members, several companies per person, ending
-sessions, logs and metrics, and the assistant (ADR 0021 to 0026, 0028 and 0029). I decided that they should be built, Claude designed
+sessions, logs and metrics, and the assistant (ADR 0021 to 0026, 0028 to 0030). I decided that they should be built, Claude designed
 and wrote them and explained them to me, and I approved the result. In ADR 0027 the choice was mine: Claude set out two
 options, and I kept the stock reserved during an outage.
 

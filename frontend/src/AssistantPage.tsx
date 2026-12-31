@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
-import { Sparkles } from "lucide-react";
-import { useState, type CSSProperties, type FormEvent } from "react";
+import { SendHorizontal, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { NativeSelect } from "@/components/NativeSelect";
 import { PageHeader } from "@/components/PageHeader";
@@ -35,63 +35,36 @@ const COLUMNS: Record<string, string> = {
   sold: "Sold",
 };
 
+interface Message {
+  role: "user" | "assistant";
+  content: string;
+  used?: Answer["used"];
+}
+
+const IDEAS = ["Which products may run out next week?", "شو أكتر منتج بينباع عندي؟", "Give me an idea to sell more"];
+
 export function AssistantPage() {
-  const api = useApi();
   const [days, setDays] = useState("7");
-  const [question, setQuestion] = useState("");
-  const [code, setCode] = useState("");
   const forecast = useApiQuery<{ items: Row[]; can_ask: boolean; needs_code: boolean }>(["forecast", days], `/assistant/forecast?within_days=${days}`);
-  const ask = useMutation({ mutationFn: () => api<Answer>("/assistant/questions", { method: "POST", body: { question, code } }) });
-  // Kept while another period loads, so that the form does not disappear.
+  // Kept while another period loads, so that the conversation does not disappear.
   const [canAsk, setCanAsk] = useState<boolean>();
   const [needsCode, setNeedsCode] = useState(false);
   if (forecast.data && forecast.data.can_ask !== canAsk) setCanAsk(forecast.data.can_ask);
   if (forecast.data && forecast.data.needs_code !== needsCode) setNeedsCode(forecast.data.needs_code);
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    ask.mutate();
-  }
-
   return (
     <>
-      <PageHeader title="Assistant" description="What may run out, calculated from your stock and the sales of the last four weeks." />
-      {canAsk === true && (
-        <Card className="mb-6">
-          <CardContent className="flex flex-col gap-4">
-            <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
-              <div className="flex min-w-64 flex-1 flex-col gap-2">
-                <Label htmlFor="question">Ask about stock and sales</Label>
-                <Input id="question" autoComplete="off" required minLength={3} maxLength={500} placeholder="Which products may run out next week?"
-                  value={question} onChange={(e) => setQuestion(e.target.value)} className="h-10" />
-              </div>
-              {needsCode && (
-                <div className="flex w-40 flex-col gap-2">
-                  <Label htmlFor="code">Access code</Label>
-                  {/* Not type="password": browsers then take the form for a login and put the saved email in the question. */}
-                  <Input id="code" type="text" required maxLength={100} autoComplete="off" spellCheck={false}
-                    style={{ WebkitTextSecurity: "disc" } as CSSProperties}
-                    value={code} onChange={(e) => setCode(e.target.value)} className="h-10" />
-                </div>
-              )}
-              <Button className="h-10" disabled={ask.isPending}>
-                <Sparkles /> {ask.isPending ? "Thinking…" : "Ask"}
-              </Button>
-            </form>
-            <p className="text-sm text-muted-foreground">
-              Your question and the numbers it needs go to an outside AI service. Do not type private information.
-              {needsCode && " On this demo, asking needs an access code from the owner."}
-            </p>
-            {ask.isError && <ErrorMessage error={ask.error} />}
-            {ask.data && !ask.isPending && <Reply {...ask.data} />}
-          </CardContent>
-        </Card>
-      )}
+      <PageHeader title="Assistant" description="Ask about your shop, or anything else." />
+      {canAsk === true && <Chat needsCode={needsCode} />}
       {canAsk === false && (
         <p className="mb-6 rounded-xl bg-secondary px-4 py-3 text-sm">Questions to the AI are not set up here. The forecast does not need them.</p>
       )}
       <Card>
         <CardContent className="flex flex-col gap-4">
+          <div>
+            <h2 className="text-xl font-bold">What may run out</h2>
+            <p className="text-sm text-muted-foreground">Calculated from your stock and the sales of the last four weeks, without AI.</p>
+          </div>
           <div className="flex items-center gap-3">
             <Label htmlFor="days">Runs out within</Label>
             <NativeSelect id="days" value={days} onChange={(e) => setDays(e.target.value)}>
@@ -116,21 +89,118 @@ export function AssistantPage() {
   );
 }
 
-/** The model's words are shown as plain text, never as HTML or links, beside the rows of ours it was given. */
-function Reply({ answer, used }: Answer) {
+/** The conversation lives in this page only: leaving it, or "New chat", forgets it. */
+function Chat({ needsCode }: { needsCode: boolean }) {
+  const api = useApi();
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [text, setText] = useState("");
+  const [code, setCode] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  const ask = useMutation({
+    mutationFn: ({ question, before }: { question: string; before: Message[] }) =>
+      api<Answer>("/assistant/questions", {
+        method: "POST",
+        body: { question, code, history: before.slice(-10).map(({ role, content }) => ({ role, content: content.slice(0, 2000) })) },
+      }),
+    onSuccess: ({ answer, used }) => setMessages((all) => [...all, { role: "assistant", content: answer, used }]),
+    onError: (_, { question, before }) => {
+      setMessages(before); // no answer: the question goes back to the box, to be sent again
+      setText((typed) => typed || question);
+    },
+  });
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [messages, ask.isPending, ask.isError]);
+
+  function send(question: string) {
+    if (!question.trim() || ask.isPending) return;
+    ask.mutate({ question: question.trim(), before: messages });
+    setMessages([...messages, { role: "user", content: question.trim() }]);
+    setText("");
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    send(text);
+  }
+
   return (
-    <section aria-label="Answer" className="flex flex-col gap-4 border-t pt-4">
-      <p dir="auto" className="whitespace-pre-line">{answer}</p>
-      <p className="text-sm text-muted-foreground">
-        {used.length > 0 ? "Written by AI. Compare it with the numbers it was given:" : "Written by AI, without looking at your data."}
-      </p>
-      {used.map(({ tool, rows }, i) => (
-        <div key={i}>
-          <p className="mb-1 font-semibold">{TITLES[tool] ?? tool}</p>
-          {rows.length > 0 ? <Rows rows={rows} label={TITLES[tool] ?? tool} /> : <p className="text-sm">No products.</p>}
+    <section aria-label="Chat" className="mb-6 flex h-[34rem] max-h-[75vh] flex-col overflow-hidden rounded-xl border bg-card">
+      <div className="flex items-center gap-3 border-b px-4 py-3">
+        <Avatar />
+        <div className="flex-1">
+          <p className="font-semibold">StockFlow assistant</p>
+          <p className="text-sm text-muted-foreground">AI. It can read your stock and sales, and change nothing.</p>
         </div>
-      ))}
+        {messages.length > 0 && (
+          <Button variant="outline" size="sm" disabled={ask.isPending} onClick={() => { setMessages([]); ask.reset(); }}>New chat</Button>
+        )}
+      </div>
+      <div ref={list} role="log" aria-label="Conversation" className="flex flex-1 flex-col gap-3 overflow-y-auto bg-muted p-4">
+        <Bubble role="assistant" content={"Hi! أهلًا 👋\nAsk me anything, in the language you like."} />
+        {messages.map((message, i) => <Bubble key={i} {...message} />)}
+        {messages.length === 0 && !ask.isError && (
+          <div className="flex flex-wrap gap-2 ps-11">
+            {IDEAS.map((idea) => (
+              <button key={idea} type="button" dir="auto" onClick={() => (needsCode && !code ? setText(idea) : send(idea))}
+                className="rounded-full border border-primary bg-card px-3 py-1.5 text-sm font-medium text-primary hover:bg-secondary">
+                {idea}
+              </button>
+            ))}
+          </div>
+        )}
+        {ask.isPending && <Bubble role="assistant" content="Thinking…" />}
+        {ask.isError && <ErrorMessage error={ask.error} />}
+      </div>
+      <form onSubmit={submit} className="flex flex-wrap items-center gap-2 border-t p-3">
+        <Input aria-label="Message" dir="auto" autoComplete="off" maxLength={500} placeholder="Type a message"
+          value={text} onChange={(e) => setText(e.target.value)} className="h-11 min-w-48 flex-1" />
+        {needsCode && (
+          // Not type="password": browsers then take the form for a login and put the saved email in the message.
+          <Input aria-label="Access code" type="text" required maxLength={100} autoComplete="off" spellCheck={false} placeholder="Access code"
+            style={{ WebkitTextSecurity: "disc" } as CSSProperties}
+            value={code} onChange={(e) => setCode(e.target.value)} className="h-11 w-36" />
+        )}
+        <Button aria-label="Send" className="size-11" disabled={ask.isPending || !text.trim()}><SendHorizontal /></Button>
+      </form>
+      <p className="px-4 pb-3 text-xs text-muted-foreground">
+        AI can be wrong. Messages and the numbers they need go to an outside AI service: do not type private information.
+      </p>
     </section>
+  );
+}
+
+function Avatar() {
+  return (
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar text-white">
+      <Sparkles className="size-4" />
+    </span>
+  );
+}
+
+/** The model's words are shown as plain text, never as HTML or links, with the rows of ours it was given. */
+function Bubble({ role, content, used = [] }: Message) {
+  if (role === "user") {
+    return <p dir="auto" className="max-w-[80%] self-end rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 whitespace-pre-line text-primary-foreground">{content}</p>;
+  }
+  return (
+    <div className="flex max-w-[85%] items-end gap-3 self-start">
+      <Avatar />
+      <div className="min-w-0 rounded-2xl rounded-bl-sm border bg-card px-4 py-2.5">
+        <p dir="auto" className="whitespace-pre-line">{content}</p>
+        {used.length > 0 && (
+          <details className="mt-2 border-t pt-2 text-sm">
+            <summary className="cursor-pointer font-medium text-primary">The numbers it was given</summary>
+            {used.map(({ tool, rows }, i) => (
+              <div key={i} className="mt-2">
+                <p className="font-semibold">{TITLES[tool] ?? tool}</p>
+                {rows.length > 0 ? <Rows rows={rows} label={TITLES[tool] ?? tool} /> : <p>No products.</p>}
+              </div>
+            ))}
+          </details>
+        )}
+      </div>
+    </div>
   );
 }
 

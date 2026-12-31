@@ -1,6 +1,6 @@
 # ADR 0029: the assistant works with any provider, also a free one
 
-Date: 2026-12-29. Status: accepted. Changes the provider part of [ADR 0028](0028-assistant.md); its rules stay.
+Date: 2026-12-29. Status: accepted, changed by [ADR 0030](0030-a-conversation-with-the-assistant.md) (no code on the demo). Changes the provider part of [ADR 0028](0028-assistant.md); its rules stay.
 
 ## Problem
 

@@ -1,6 +1,6 @@
 # ADR 0028: an assistant that explains numbers and cannot do anything else
 
-Date: 2026-12-28. Status: accepted. The provider is now a setting: [ADR 0029](0029-any-provider-for-the-assistant.md).
+Date: 2026-12-28. Status: accepted, changed by [ADR 0030](0030-a-conversation-with-the-assistant.md) (a conversation, other limits). The provider is now a setting: [ADR 0029](0029-any-provider-for-the-assistant.md).
 
 ## Decision
 
@@ -41,7 +41,6 @@ What the model writes is not trusted either: the page shows it as plain text, ne
 - The model can still misread a row; that is why the rows are shown. The quality of real answers has not been measured: no key was
   used while building this, and the tests play the model's part.
 - The question, product names, SKUs and quantities go to the provider of the model. No emails, prices or orders do.
-- Each question stands alone: the assistant does not remember the one before.
 - The forecast takes about 0.2 s for a company with 200,000 orders in four weeks (20,000 products, measured once on the development machine).
 
 ## Evidence
